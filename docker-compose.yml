@@ -1,3 +1,6 @@
+# DEVELOPMENT ONLY. The credentials below are public development defaults;
+# production_guard refuses every one of them when APP_ENV=production.
+# For production use compose.prod.yml (see docs/deploy/PRODUCTION.md).
 # L3: opt-in provider selection, shared by API and worker; never loads recipe values.
 x-governed-context: &governed-context
   RKJO_LLM_PROVIDER: ${RKJO_LLM_PROVIDER:-}
@@ -32,8 +35,8 @@ services:
       RABBITMQ_DEFAULT_USER: rkjo
       RABBITMQ_DEFAULT_PASS: rkjo_password
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
     volumes:
       - rabbitmq_data:/var/lib/rabbitmq
     healthcheck:
@@ -57,7 +60,7 @@ services:
       POSTGRES_USER: rkjo
       POSTGRES_PASSWORD: rkjo_password
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:

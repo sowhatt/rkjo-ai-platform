@@ -2,7 +2,7 @@ name: Platform consolidation qualification
 on:
   pull_request:
   push:
-    branches: [feat/platform-consolidation-20261109]
+    branches: [main, feat/platform-consolidation-20261109]
   workflow_dispatch:
 permissions:
   contents: read
@@ -164,3 +164,32 @@ jobs:
       - run: npm install --no-save typescript@5.6.3
       - run: npx tsc -p tsconfig.json
       - run: node --test test/*.test.mjs
+  prod-image:
+    name: Production image and compose file
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the production image from hash-pinned dependencies
+        run: docker build -t rkjo-prod-check .
+      - name: Build the backup job image
+        run: docker build -t rkjo-backup-check deploy/backup
+      - name: Production guard rejects development secrets inside the image
+        run: |
+          if docker run --rm -e APP_ENV=production -e RKJO_GUARD_ROLE=api \
+               -e RKJO_JWT_SECRET=docker-development-jwt-secret-change-in-production \
+               rkjo-prod-check true; then
+            echo "production_guard accepted a development secret" >&2; exit 1
+          fi
+      - name: compose.prod.yml refuses to start without secrets
+        run: |
+          if docker compose -f compose.prod.yml config > /dev/null 2>&1; then
+            echo "compose.prod.yml resolved without any secret set" >&2; exit 1
+          fi
+      - name: compose.prod.yml is valid once secrets are provided
+        run: |
+          for v in POSTGRES_PASSWORD RABBITMQ_PASSWORD RKJO_JWT_SECRET RKJO_ADMIN_API_KEY RKJO_WORKFLOW_RESULT_SECRET; do
+            echo "$v=$(openssl rand -hex 32)" >> ci.env
+          done
+          printf 'POSTGRES_DB=rkjo\nPOSTGRES_USER=rkjo\nRABBITMQ_USER=rkjo\n' >> ci.env
+          docker compose -f compose.prod.yml --env-file ci.env config --quiet

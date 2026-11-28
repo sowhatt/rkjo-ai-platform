@@ -5,6 +5,10 @@
 .env
 .env.local
 .env.*.local
+.env.production
+.env.prod
+.env.staging
+*.dump
 
 # Cache Python
 __pycache__/
