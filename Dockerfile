@@ -18,6 +18,7 @@ RUN pip install --no-cache-dir \
 
 COPY platform ./platform
 COPY domains/education ./domains/education
+COPY scripts/rkjo_apps.py ./scripts/rkjo_apps.py
 
 RUN useradd --create-home --uid 10001 rkjo \
     && chown -R rkjo:rkjo /app
