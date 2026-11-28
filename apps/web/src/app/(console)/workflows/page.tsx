@@ -70,11 +70,14 @@ export default function WorkflowsPage() {
 
   async function onStart(event: FormEvent) {
     event.preventDefault();
-    let parsed: unknown;
+    let parsed: Record<string, unknown>;
     try {
       parsed = input.trim() ? JSON.parse(input) : {};
     } catch {
       return setStartError("Les paramètres doivent être du JSON valide.");
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return setStartError("Les paramètres doivent être un objet JSON, par exemple {\"dossier\": \"123\"}.");
     }
     setStarting(true);
     setStartError(null);

@@ -1,9 +1,10 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import { ErrorBox, buttonPrimary, buttonSecondary } from "@/components/ui";
-import { rkjo, type ChatMessage, type Source } from "@/lib/rkjo-client";
+import { ApiError, rkjo, type ApprovalRequired, type ChatMessage, type Source } from "@/lib/rkjo-client";
 
 type Turn = ChatMessage & { sources?: Source[] };
 type Stored = { conversationId: string | null; turns: Turn[] };
@@ -29,6 +30,7 @@ export default function AssistantPage() {
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [approval, setApproval] = useState<ApprovalRequired | null>(null);
   const bottom = useRef<HTMLDivElement>(null);
   const autoSent = useRef(false);
 
@@ -41,6 +43,7 @@ export default function AssistantPage() {
     setDraft("");
     setSending(true);
     setError(null);
+    setApproval(null);
     try {
       const history = turns.map(({ role, content }) => ({ role, content }));
       const response = await rkjo.chat(history, base.conversationId);
@@ -51,7 +54,8 @@ export default function AssistantPage() {
       setConversation(next);
       save(next);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Erreur inattendue");
+      if (err instanceof ApiError && err.approval) setApproval(err.approval);
+      else setError(err instanceof Error ? err.message : "Erreur inattendue");
       setDraft(question);
       setConversation(base);
     } finally {
@@ -94,6 +98,7 @@ export default function AssistantPage() {
     setConversation(empty);
     save(empty);
     setError(null);
+    setApproval(null);
   }
 
   return (
@@ -148,6 +153,20 @@ export default function AssistantPage() {
         {sending && (
           <div className="inline-flex items-center gap-2 rounded-2xl border border-zinc-200 bg-white px-4 py-3 text-sm text-zinc-500">
             <span className="h-2 w-2 animate-pulse rounded-full bg-zinc-400" /> Recherche dans tes documents…
+          </div>
+        )}
+        {approval && (
+          <div role="status" className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+            <p className="font-medium">Validation humaine requise</p>
+            <p className="mt-1">
+              L&apos;assistant attend une validation avant de continuer. Ta question est conservée : renvoie-la une fois
+              l&apos;action validée.
+            </p>
+            {approval.run_id && (
+              <Link href={`/workflows/runs/${encodeURIComponent(approval.run_id)}`} className="mt-2 inline-block font-medium underline">
+                Voir l&apos;exécution concernée
+              </Link>
+            )}
           </div>
         )}
         <ErrorBox error={error} />

@@ -52,12 +52,23 @@ export type SessionInfo = {
   expires_at: number;
 };
 
+export type ApprovalRequired = { code: "approval_required"; message: string; run_id: string | null; approval_id: string };
+
 export class ApiError extends Error {
   constructor(
     message: string,
     readonly status: number,
+    readonly detail: unknown = null,
   ) {
     super(message);
+  }
+
+  /** The agent harness paused and waits for a human approval (409). */
+  get approval(): ApprovalRequired | null {
+    const d = this.detail as Partial<ApprovalRequired> | null;
+    return this.status === 409 && d && typeof d === "object" && d.code === "approval_required"
+      ? (d as ApprovalRequired)
+      : null;
   }
 }
 
@@ -86,8 +97,10 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
         ? detail
         : Array.isArray(detail)
           ? detail.map((d) => (d as { msg?: string }).msg ?? "").filter(Boolean).join(" ; ")
-          : `Erreur ${response.status}`;
-    throw new ApiError(message || `Erreur ${response.status}`, response.status);
+          : detail && typeof detail === "object" && typeof (detail as { message?: unknown }).message === "string"
+            ? (detail as { message: string }).message
+            : `Erreur ${response.status}`;
+    throw new ApiError(message || `Erreur ${response.status}`, response.status, detail);
   }
   return body as T;
 }
@@ -124,7 +137,7 @@ export const rkjo = {
   listWorkflows: () => request<Page<WorkflowTemplate>>("/api/v1/workflows"),
   listRuns: (cursor?: string | null, limit = 20) =>
     request<Page<WorkflowRun>>(`/api/v1/workflows/runs${qs({ limit, cursor })}`),
-  startRun: (workflow: string, input: unknown) =>
+  startRun: (workflow: string, input: Record<string, unknown>) =>
     request<WorkflowRun>("/api/v1/workflows/runs", json("POST", { workflow, input })),
   getRun: (id: string) => request<WorkflowRun>(`/api/v1/workflows/runs/${encodeURIComponent(id)}`),
 
