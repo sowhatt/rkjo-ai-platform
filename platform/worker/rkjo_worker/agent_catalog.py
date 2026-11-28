@@ -66,7 +66,8 @@ def build_platform_worker_descriptor(
                 description=(
                     "Execute a generic RKJO platform mission and "
                     "return its processed payload; explicit input_data.operation=rag_answer "
-                    "uses the configured governed documentary answer service."
+                    "uses the configured governed documentary answer service; operation=agent_run "
+                    "(agent, input) or agent_resume (run_id) runs a durable tool-calling agent."
                 ),
                 input_schema={
                     "payload": "dict",

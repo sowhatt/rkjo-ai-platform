@@ -20,7 +20,7 @@ def test_message_normalizes_role():
 def test_message_rejects_unknown_role():
     with pytest.raises(ValueError, match="role"):
         LLMMessage(
-            role="tool",
+            role="robot",
             content="Hello",
         )
 

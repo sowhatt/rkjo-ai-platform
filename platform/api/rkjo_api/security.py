@@ -32,6 +32,7 @@ PROTECTED_PATH_PREFIXES = (
     "/education",
     "/omnichannel",
     "/internal/omnichannel",
+    "/agents",
 )
 
 
@@ -242,6 +243,12 @@ def required_role_for_request(
 
         if normalized_method == "DELETE":
             return ApiRole.ADMIN
+
+    if path == "/agents" or path.startswith("/agents/"):
+        if normalized_method == "GET":
+            return ApiRole.VIEWER
+        if normalized_method == "POST":
+            return ApiRole.OPERATOR
 
     if path.startswith("/omnichannel"):
         if normalized_method == "GET":

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 
 from rkjo_kernel.llm.budget import (
@@ -62,7 +63,12 @@ class LLMGateway:
         )
 
         # Conservative admission units, not an exact tokenizer or currency quote.
-        input_bound = sum(len(m.content.encode("utf-8")) + 256 for m in request.messages)
+        input_bound = sum(
+            len(m.content.encode("utf-8"))
+            + sum(len(json.dumps(c.arguments, default=str).encode("utf-8")) + len(c.name) for c in m.tool_calls)
+            + 256
+            for m in request.messages
+        ) + sum(len(json.dumps(t.parameters, default=str).encode("utf-8")) + len(t.description) + 64 for t in request.tools)
         if budget.max_cost is not None:
             raise LLMBudgetExceededError("Monetary budgets require a verified pricing adapter; call refused.")
         if budget.max_input_tokens is not None and input_bound > budget.max_input_tokens:

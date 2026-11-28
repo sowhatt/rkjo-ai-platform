@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import json
 from time import perf_counter
+from uuid import uuid4
 from urllib.parse import quote
 from typing import Any
 
 import httpx
 
 from rkjo_kernel.llm.models import (
+    LLMMessage,
     LLMRequest,
     LLMResponse,
+    LLMToolCall,
     LLMUsage,
 )
 
@@ -68,13 +72,23 @@ class OllamaLLMAdapter:
             "model": model,
             "stream": False,
             "messages": [
-                {
-                    "role": message.role,
-                    "content": message.content,
-                }
+                self._message(message, request)
                 for message in request.messages
             ],
         }
+
+        if request.tools:
+            payload["tools"] = [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": tool.name,
+                        "description": tool.description,
+                        "parameters": tool.parameters,
+                    },
+                }
+                for tool in request.tools
+            ]
 
         if request.max_output_tokens is not None:
             payload["options"] = {"num_predict": request.max_output_tokens, "temperature": 0}
@@ -100,7 +114,9 @@ class OllamaLLMAdapter:
             message.get("content") or ""
         ).strip()
 
-        if not content:
+        tool_calls = self._tool_calls(message)
+
+        if not content and not tool_calls:
             raise RuntimeError(
                 "Ollama returned empty output."
             )
@@ -130,7 +146,50 @@ class OllamaLLMAdapter:
                 "tenant_id": request.tenant_id,
                 "base_url": self.base_url,
             },
+            tool_calls=tool_calls,
         )
+
+    @staticmethod
+    def _message(message: LLMMessage, request: LLMRequest) -> dict[str, Any]:
+        item: dict[str, Any] = {"role": message.role, "content": message.content}
+        if message.tool_calls:
+            item["tool_calls"] = [
+                {"function": {"name": call.name, "arguments": call.arguments}}
+                for call in message.tool_calls
+            ]
+        if message.role == "tool":
+            name = message.name
+            if name is None:
+                for previous in request.messages:
+                    for call in previous.tool_calls:
+                        if call.id == message.tool_call_id:
+                            name = call.name
+            if name:
+                item["tool_name"] = name
+        return item
+
+    @staticmethod
+    def _tool_calls(message: dict[str, Any]) -> tuple[LLMToolCall, ...]:
+        calls: list[LLMToolCall] = []
+        for index, raw in enumerate(message.get("tool_calls") or ()):
+            function = (raw or {}).get("function") or {}
+            arguments = function.get("arguments") or {}
+            if isinstance(arguments, str):
+                try:
+                    arguments = json.loads(arguments)
+                except ValueError:
+                    arguments = {"__invalid_json__": arguments}
+            if not isinstance(arguments, dict):
+                arguments = {"__invalid_json__": str(arguments)}
+            name = str(function.get("name") or "").strip()
+            if not name:
+                continue
+            calls.append(LLMToolCall(
+                id=str(raw.get("id") or f"call_{index}_{uuid4().hex[:8]}"),
+                name=name,
+                arguments=arguments,
+            ))
+        return tuple(calls)
 
     @staticmethod
     def _token_count(

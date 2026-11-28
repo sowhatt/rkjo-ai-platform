@@ -42,6 +42,8 @@ class PlatformWorkerAgent(BaseAgent):
         message: AgentMessage,
     ) -> Any:
         data = message.payload.get("input_data", {})
+        if data.get("operation") in {"agent_run", "agent_resume"}:
+            return self._agent_operation(message, data)
         if data.get("operation") == "rag_answer":
             if self.kernel is None:
                 raise RuntimeError("Durable kernel is required for governed answering.")
@@ -64,6 +66,28 @@ class PlatformWorkerAgent(BaseAgent):
             "message_id": message.message_id,
             "payload": message.payload,
         }
+
+
+    def _agent_operation(self, message: AgentMessage, data: dict) -> dict:
+        """Run (or resume) a durable tool-calling agent from a workflow step."""
+        from rkjo_kernel.harness.factory import build_agent_runner
+
+        if self.kernel is None:
+            raise RuntimeError("Durable kernel is required for agent runs.")
+        meta = message.metadata
+        runner = getattr(self, "agent_runner", None) or build_agent_runner(self.kernel)
+        self.agent_runner = runner
+        if data["operation"] == "agent_resume":
+            return runner.resume(data["run_id"], tenant_id=meta["tenant_id"], user_id=meta.get("user_id")).to_dict()
+        context = ExecutionContext(
+            mission_id=meta["mission_id"], tenant_id=meta["tenant_id"], trace_id=meta["trace_id"],
+            workflow_execution_id=meta.get("workflow_execution_id"), step_id=meta.get("workflow_step_id"),
+            user_id=meta.get("user_id"), request_id=message.message_id, agent_id=self.agent_name,
+            policy_context=meta.get("policy_context", {}), budget=meta.get("budget", {}),
+        )
+        result = runner.run(data["agent"], data["input"], context=context,
+                            metadata={"workflow_step_id": meta.get("workflow_step_id")})
+        return result.to_dict()
 
 
 def get_env(
