@@ -21,7 +21,7 @@ class AskMessage:
 
 @dataclass(frozen=True)
 class AskSource:
-    citation: str
+    citation: int
     document_id: str
     chunk_id: str
     score: float
@@ -92,7 +92,7 @@ def test_ask_returns_answer_sources_tool_calls_and_usage():
 
     assert response.answer == "Il est bleu [1]."
     assert response.conversation_id == "conv-1"
-    assert response.sources == (AskSource("[1]", "doc-1", "chunk-9", 0.91, 3),)
+    assert response.sources == (AskSource(1, "doc-1", "chunk-9", 0.91, 3),)
     assert response.tool_calls[0]["name"] == "search_documents"
     assert response.usage["total_tokens"] == 30 and response.usage["steps"] == 2
     # tenant is forced from the authenticated request, filters/limit flow through

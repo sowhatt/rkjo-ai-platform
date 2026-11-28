@@ -100,13 +100,13 @@ class HarnessAskEngine:
             conversation_id=conversation_id,
             sources=tuple(
                 AskSource(
-                    citation=str(s.get("citation")),
+                    citation=index,
                     document_id=str(s.get("document_id")),
                     chunk_id=str(s.get("chunk_id")),
                     score=float(s.get("score") or 0.0),
                     page_number=s.get("page_number"),
                 )
-                for s in sources_from_result(result)
+                for index, s in enumerate(sources_from_result(result), start=1)
             ),
             tool_calls=tuple(
                 {k: c.get(k) for k in ("name", "arguments", "ok", "error", "output_preview", "duration_ms", "step")}
