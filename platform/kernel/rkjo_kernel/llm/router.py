@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 from rkjo_kernel.llm.models import (
     LLMRequest,
     LLMResponse,
@@ -107,12 +109,8 @@ class LLMRouter:
                 }
             )
 
-            return LLMResponse(
-                content=response.content,
-                provider=response.provider,
-                model=response.model,
-                usage=response.usage,
-                latency_ms=response.latency_ms,
+            return replace(
+                response,
                 metadata=metadata,
             )
 

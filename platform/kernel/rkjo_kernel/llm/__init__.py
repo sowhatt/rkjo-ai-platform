@@ -4,6 +4,8 @@ from rkjo_kernel.llm.models import (
     LLMMessage,
     LLMRequest,
     LLMResponse,
+    LLMToolCall,
+    LLMToolSpec,
     LLMUsage,
 )
 from rkjo_kernel.llm.policy import (
@@ -27,5 +29,7 @@ __all__ = [
     "LLMRoutingError",
     "LLMRoutingPolicy",
     "LLMRouter",
+    "LLMToolCall",
+    "LLMToolSpec",
     "LLMUsage",
 ]

@@ -25,6 +25,7 @@ from rkjo_api.education import (
     router as education_router,
 )
 from rkjo_api.omnichannel import router as omnichannel_router
+from rkjo_api.agents import router as agents_router
 from rkjo_api.omnichannel_internal import router as omnichannel_internal_router
 
 from rkjo_api.security import (
@@ -76,6 +77,7 @@ app.include_router(
     education_router
 )
 app.include_router(omnichannel_router)
+app.include_router(agents_router)
 app.include_router(omnichannel_internal_router)
 
 

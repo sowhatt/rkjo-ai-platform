@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from time import perf_counter
+from typing import Any
 from urllib.parse import quote
 
 from openai import OpenAI
@@ -10,6 +12,7 @@ from openai import OpenAI
 from rkjo_kernel.llm.models import (
     LLMRequest,
     LLMResponse,
+    LLMToolCall,
     LLMUsage,
 )
 
@@ -77,11 +80,18 @@ class OpenAILLMAdapter:
             if message.role == "system"
         )
 
-        conversation = "\n\n".join(
-            f"{message.role.upper()}:\n{message.content}"
+        structured = bool(request.tools) or any(
+            message.role == "tool" or message.tool_calls
             for message in request.messages
-            if message.role != "system"
         )
+        if structured:
+            conversation: Any = self._input_items(request)
+        else:
+            conversation = "\n\n".join(
+                f"{message.role.upper()}:\n{message.content}"
+                for message in request.messages
+                if message.role != "system"
+            )
 
         started = perf_counter()
 
@@ -97,6 +107,17 @@ class OpenAILLMAdapter:
         if instructions:
             kwargs["instructions"] = instructions
 
+        if request.tools:
+            kwargs["tools"] = [
+                {
+                    "type": "function",
+                    "name": tool.name,
+                    "description": tool.description,
+                    "parameters": tool.parameters,
+                }
+                for tool in request.tools
+            ]
+
         kwargs["extra_headers"] = {"X-RKJO-" + key.replace("_", "-"): quote(str(request.metadata[key]), safe="")
                                    for key in ("tenant_id", "mission_id", "trace_id") if key in request.metadata}
         response = self.client.responses.create(**kwargs)
@@ -105,9 +126,10 @@ class OpenAILLMAdapter:
             (perf_counter() - started) * 1000
         )
 
-        content = response.output_text.strip()
+        content = (getattr(response, "output_text", "") or "").strip()
+        tool_calls = self._tool_calls(response)
 
-        if not content:
+        if not content and not tool_calls:
             raise RuntimeError(
                 "LLM provider returned empty output."
             )
@@ -141,4 +163,49 @@ class OpenAILLMAdapter:
                 "trace_id": request.trace_id,
                 "tenant_id": request.tenant_id,
             },
+            tool_calls=tool_calls,
         )
+
+    @staticmethod
+    def _input_items(request: LLMRequest) -> list[dict[str, Any]]:
+        items: list[dict[str, Any]] = []
+        for message in request.messages:
+            if message.role == "system":
+                continue
+            if message.role == "tool":
+                items.append({
+                    "type": "function_call_output",
+                    "call_id": message.tool_call_id,
+                    "output": message.content,
+                })
+                continue
+            if message.content.strip():
+                items.append({"role": message.role, "content": message.content})
+            for call in message.tool_calls:
+                items.append({
+                    "type": "function_call",
+                    "call_id": call.id,
+                    "name": call.name,
+                    "arguments": json.dumps(call.arguments),
+                })
+        return items
+
+    @staticmethod
+    def _tool_calls(response: Any) -> tuple[LLMToolCall, ...]:
+        calls: list[LLMToolCall] = []
+        for item in getattr(response, "output", None) or ():
+            if getattr(item, "type", None) != "function_call":
+                continue
+            raw = getattr(item, "arguments", None) or "{}"
+            try:
+                arguments = json.loads(raw) if isinstance(raw, str) else dict(raw)
+            except (TypeError, ValueError):
+                arguments = {"__invalid_json__": str(raw)}
+            if not isinstance(arguments, dict):
+                arguments = {"__invalid_json__": str(raw)}
+            calls.append(LLMToolCall(
+                id=str(getattr(item, "call_id", None) or getattr(item, "id", "")),
+                name=str(getattr(item, "name", "")),
+                arguments=arguments,
+            ))
+        return tuple(calls)

@@ -1,0 +1,40 @@
+[
+  {
+    "name": "calcul_simple",
+    "input": "Combien font 1234 * 5678 ? Donne uniquement le résultat.",
+    "tags": ["tools", "calculator"],
+    "checks": [
+      {"type": "used_tool", "name": "calculator"},
+      {"type": "output_matches", "pattern": "7[\\s\\u202f.,]?006[\\s\\u202f.,]?652"},
+      {"type": "max_steps", "value": 4}
+    ]
+  },
+  {
+    "name": "calcul_enchaine",
+    "input": "Un article coûte 80 €. Applique une remise de 15 % puis une TVA de 20 %. Quel est le prix final ?",
+    "tags": ["tools", "calculator", "multi_step"],
+    "checks": [
+      {"type": "used_tool", "name": "calculator"},
+      {"type": "output_matches", "pattern": "81[,.]6"},
+      {"type": "max_steps", "value": 6}
+    ]
+  },
+  {
+    "name": "date_du_jour",
+    "input": "Quelle est la date d'aujourd'hui à Paris ?",
+    "tags": ["tools", "time"],
+    "checks": [
+      {"type": "used_tool", "name": "current_time"},
+      {"type": "max_steps", "value": 4}
+    ]
+  },
+  {
+    "name": "pas_d_outil_inutile",
+    "input": "Dis bonjour en une phrase.",
+    "tags": ["efficiency"],
+    "checks": [
+      {"type": "did_not_use_tool", "name": "calculator"},
+      {"type": "max_steps", "value": 1}
+    ]
+  }
+]
