@@ -1,36 +1,85 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# RKJO web console
 
-## Getting Started
+The everyday interface of the platform: sign in with the organisation's
+identity provider, chat with the assistant, import documents, run and follow
+workflows, and (for admins) manage per-application API keys.
 
-First, run the development server:
+The console is a client of the public **/v1 API** only.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## How it works
+
+```
+browser ──cookie──▶ Next.js (BFF) ──Bearer <user token>──▶ RKJO API /v1
+                       │
+                       └── OIDC code + PKCE ──▶ identity provider (Keycloak…)
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+- `/auth/login` starts an OpenID Connect Authorization Code flow with PKCE,
+  `state` and `nonce`. `/auth/callback` exchanges the code server-side.
+- Tokens are stored in an **AES-256-GCM encrypted, httpOnly, SameSite=Lax**
+  cookie (split across `rkjo_session.N` when large). Browser JavaScript never
+  sees a token; `/api/session` only returns the user's name, role and tenant.
+- `/api/v1/*` relays to `${RKJO_API_URL}/v1/*`, attaching the user's bearer.
+  Only known roots are relayed (`me`, `chat`, `conversations`, `documents`,
+  `workflows`, `admin`, `webhooks`); client `Authorization`, `X-API-Key`,
+  tenant headers and cookies are never forwarded; mutations must carry the
+  console's own `Origin` (CSRF guard).
+- Access tokens close to expiry are refreshed with the refresh token.
+- `/auth/logout` (POST) clears the session and ends the IdP session.
+- The API stays the only authority on permissions: the console hides the admin
+  menu for non-admins, but every call is enforced by `/v1`.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Configuration
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `RKJO_API_URL` | yes | Base URL of the RKJO API (default `http://127.0.0.1:8000`). |
+| `RKJO_WEB_BASE_URL` | yes | Public URL of the console, e.g. `https://console.rkjo.example`. HTTPS turns on `Secure` cookies. |
+| `RKJO_WEB_SESSION_SECRET` | yes | ≥ 32 random characters used to encrypt sessions (`openssl rand -hex 32`). Rotating it signs everyone out. |
+| `RKJO_OIDC_ISSUER` | yes | Same issuer the API trusts. `RKJO_WEB_OIDC_ISSUER` overrides it for the console only. |
+| `RKJO_WEB_OIDC_CLIENT_ID` | yes | OIDC client of the console. |
+| `RKJO_WEB_OIDC_CLIENT_SECRET` | no | Set for a confidential client (recommended). Leave empty for a public PKCE client. |
+| `RKJO_WEB_OIDC_SCOPES` | no | Default `openid profile email`. |
 
-## Learn More
+### Identity provider client (Keycloak example)
 
-To learn more about Next.js, take a look at the following resources:
+Create a client `rkjo-web` in the realm the API trusts:
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+- Client authentication **on** (confidential), standard flow **on**, direct
+  access grants **off**, PKCE method `S256`.
+- Valid redirect URI: `${RKJO_WEB_BASE_URL}/auth/callback`.
+  Post-logout redirect URI: `${RKJO_WEB_BASE_URL}/login?logout=1`.
+- The **access token** must satisfy the API (`rkjo_api.oidc_auth`): audience
+  `RKJO_OIDC_AUDIENCE`, and the `role` / `organization` claims. Reuse the same
+  protocol mappers as the API's existing clients (audience mapper + role +
+  organization).
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Development
 
-## Deploy on Vercel
+```bash
+npm ci
+npm run dev        # http://localhost:3000
+npm run lint -- --max-warnings=0
+npm run build
+node tests/proxy-security.mjs   # legacy relay routes
+node tests/console-auth.mjs     # login, session, refresh, /v1 relay, CSRF, logout
+```
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+Both tests run the real `next start` server against synthetic upstreams.
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+## Pages
+
+| Path | What |
+| --- | --- |
+| `/` | Today: quick question, latest runs and documents |
+| `/assistant` | Multi-turn chat with cited sources (`POST /v1/chat`) |
+| `/documents` | Library and drag-and-drop import (`GET/POST /v1/documents`) |
+| `/workflows` | Start a run from a tenant template, follow recent runs (`/v1/workflows…`) |
+| `/workflows/runs/[id]` | Step status and output, auto-refreshing while running |
+| `/admin/keys` | Admin: apps and their API keys, issue (secret shown once) and revoke |
+
+The client for these calls lives in `src/lib/rkjo-client.ts`; the `/v1`
+contract is published by the API at `/v1/openapi.json`.
+
+The older pages (`/courses`, `/omnichannel`, `/dashboard`, `/admin/omnichannel/…`)
+are unchanged and keep their own bearer-header relays.
