@@ -149,3 +149,4 @@ jobs:
       - run: npm audit --audit-level=moderate
       - run: npm run build
       - run: node tests/proxy-security.mjs
+      - run: node tests/console-auth.mjs
