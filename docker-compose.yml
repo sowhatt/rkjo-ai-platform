@@ -124,12 +124,18 @@ services:
       RKJO_DATABASE_URL: >-
         postgresql://rkjo:rkjo_password@postgres:5432/rkjo
 
-      RKJO_API_KEY: >-
-        docker-development-admin-key
-
-      RKJO_VIEWER_API_KEY: ${RKJO_VIEWER_API_KEY:-rkjo-viewer-key}
-      RKJO_OPERATOR_API_KEY: ${RKJO_OPERATOR_API_KEY:-rkjo-operator-key}
-      RKJO_ADMIN_API_KEY: ${RKJO_ADMIN_API_KEY:-rkjo-admin-key}
+      # Applications use per-app keys created with POST /v1/admin/apps or
+      # scripts/rkjo_apps.py (docs/public-api/README.md). The legacy
+      # environment keys below are optional and have no default value.
+      RKJO_API_KEY: ${RKJO_API_KEY:-}
+      RKJO_VIEWER_API_KEY: ${RKJO_VIEWER_API_KEY:-}
+      RKJO_OPERATOR_API_KEY: ${RKJO_OPERATOR_API_KEY:-}
+      RKJO_ADMIN_API_KEY: ${RKJO_ADMIN_API_KEY:-}
+      RKJO_PLATFORM_ADMIN_TENANT: ${RKJO_PLATFORM_ADMIN_TENANT:-}
+      RKJO_API_KEY_PEPPER: ${RKJO_API_KEY_PEPPER:-}
+      RKJO_ASK_ENGINE: ${RKJO_ASK_ENGINE:-rag}
+      RKJO_WEBHOOK_ALLOW_HTTP: ${RKJO_WEBHOOK_ALLOW_HTTP:-}
+      RKJO_WEBHOOK_ALLOW_PRIVATE: ${RKJO_WEBHOOK_ALLOW_PRIVATE:-}
 
       RKJO_JWT_SECRET: >-
         docker-development-jwt-secret-change-in-production
@@ -269,6 +275,20 @@ services:
         condition: service_completed_successfully
       rabbitmq:
         condition: service_healthy
+    restart: unless-stopped
+
+  webhooks:
+    build: .
+    command: ["python", "-m", "rkjo_worker.webhook_worker"]
+    environment:
+      RKJO_DATABASE_URL: postgresql://rkjo:rkjo_password@postgres:5432/rkjo
+      RKJO_WEBHOOK_POLL_SECONDS: ${RKJO_WEBHOOK_POLL_SECONDS:-2}
+      RKJO_WEBHOOK_MAX_ATTEMPTS: ${RKJO_WEBHOOK_MAX_ATTEMPTS:-8}
+      RKJO_WEBHOOK_ALLOW_HTTP: ${RKJO_WEBHOOK_ALLOW_HTTP:-}
+      RKJO_WEBHOOK_ALLOW_PRIVATE: ${RKJO_WEBHOOK_ALLOW_PRIVATE:-}
+    depends_on:
+      workflow-migrate:
+        condition: service_completed_successfully
     restart: unless-stopped
 
 volumes:

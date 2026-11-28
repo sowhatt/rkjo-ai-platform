@@ -149,3 +149,18 @@ jobs:
       - run: npm audit --audit-level=moderate
       - run: npm run build
       - run: node tests/proxy-security.mjs
+  sdk-typescript:
+    name: TypeScript SDK
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: sdk/typescript
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save typescript@5.6.3
+      - run: npx tsc -p tsconfig.json
+      - run: node --test test/*.test.mjs
