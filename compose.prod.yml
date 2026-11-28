@@ -1,0 +1,223 @@
+# Production stack for a single host (VM). Not for development: use
+# docker-compose.yml for that.
+#
+#   cp .env.production.example .env.production   # fill it, keep it OUT of git
+#   docker compose -f compose.prod.yml --env-file .env.production up -d
+#
+# Every secret comes from the environment and has NO default: compose refuses
+# to start when one is missing, and each process runs production_guard before
+# starting, which refuses weak or development values.
+# PostgreSQL and RabbitMQ are not published on the host; only the API is, and
+# only on 127.0.0.1 so a reverse proxy (Caddy, nginx, Traefik) terminates TLS.
+
+x-image: &image
+  image: ${RKJO_IMAGE:-ghcr.io/sowhatt/rkjo-ai-platform:latest}
+  build:
+    context: .
+    dockerfile: Dockerfile
+
+x-database-urls: &database-urls
+  DATABASE_URL: postgresql://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@postgres:5432/${POSTGRES_DB:?}
+  RKJO_DATABASE_URL: postgresql://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@postgres:5432/${POSTGRES_DB:?}
+  RABBITMQ_URL: amqp://${RABBITMQ_USER:?}:${RABBITMQ_PASSWORD:?}@rabbitmq:5672/
+
+x-runtime: &runtime
+  APP_ENV: production
+  DEBUG: "false"
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  RKJO_SECURITY_PROFILE: ${RKJO_SECURITY_PROFILE:-distributed}
+  RKJO_SECURITY_AUTHORITY_DATABASE_URL: ${RKJO_SECURITY_AUTHORITY_DATABASE_URL:-}
+  RKJO_LLM_PROVIDER: ${RKJO_LLM_PROVIDER:-}
+  RKJO_LLM_MODEL: ${RKJO_LLM_MODEL:-}
+  RKJO_LLM_LOCAL_ONLY: ${RKJO_LLM_LOCAL_ONLY:-false}
+  RKJO_LLM_TIMEOUT_SECONDS: ${RKJO_LLM_TIMEOUT_SECONDS:-60}
+  RKJO_LLM_MAX_INPUT_TOKENS: ${RKJO_LLM_MAX_INPUT_TOKENS:-32768}
+  RKJO_LLM_MAX_OUTPUT_TOKENS: ${RKJO_LLM_MAX_OUTPUT_TOKENS:-512}
+  RKJO_LLM_MAX_TOTAL_TOKENS: ${RKJO_LLM_MAX_TOTAL_TOKENS:-65536}
+  RKJO_OLLAMA_BASE_URL: ${RKJO_OLLAMA_BASE_URL:-}
+  RKJO_EMBEDDING_PROVIDER: ${RKJO_EMBEDDING_PROVIDER:-openai}
+  RKJO_EMBEDDING_MODEL: ${RKJO_EMBEDDING_MODEL:-text-embedding-3-small}
+  RKJO_EMBEDDING_DIMENSIONS: ${RKJO_EMBEDDING_DIMENSIONS:-1536}
+  RKJO_EMBEDDING_TIMEOUT_SECONDS: ${RKJO_EMBEDDING_TIMEOUT_SECONDS:-10}
+  RKJO_EMBEDDING_MAX_RETRIES: ${RKJO_EMBEDDING_MAX_RETRIES:-2}
+  RKJO_RETRIEVAL_MODE: ${RKJO_RETRIEVAL_MODE:-vector}
+  RKJO_HYBRID_RRF_K: ${RKJO_HYBRID_RRF_K:-60}
+  RKJO_RERANKER: ${RKJO_RERANKER:-none}
+  RKJO_RERANKING_CANDIDATE_MULTIPLIER: ${RKJO_RERANKING_CANDIDATE_MULTIPLIER:-4}
+  RKJO_RERANKING_MIN_SCORE: ${RKJO_RERANKING_MIN_SCORE:-0.20}
+  RKJO_RERANKING_RELATIVE_TO_TOP: ${RKJO_RERANKING_RELATIVE_TO_TOP:-0.50}
+  RKJO_RERANKING_MIN_RESULTS: ${RKJO_RERANKING_MIN_RESULTS:-1}
+  RKJO_RAG_MAX_CONTEXT_CHARACTERS: ${RKJO_RAG_MAX_CONTEXT_CHARACTERS:-12000}
+  RKJO_ASK_ENGINE: ${RKJO_ASK_ENGINE:-harness}
+  RKJO_ASK_AGENT: ${RKJO_ASK_AGENT:-assistant}
+  RKJO_AGENT_RAG_TOOL: ${RKJO_AGENT_RAG_TOOL:-true}
+  RKJO_AGENT_DOMAINS: ${RKJO_AGENT_DOMAINS:-education}
+  RKJO_AGENT_PRICING: ${RKJO_AGENT_PRICING:-}
+  OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.6-pg16-bookworm
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?}
+      POSTGRES_USER: ${POSTGRES_USER:?}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+    logging: *logging
+
+  rabbitmq:
+    # The management UI is not published; reach it through an SSH tunnel.
+    image: rabbitmq:3-management
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?}
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+    logging: *logging
+
+  workflow-migrate:
+    <<: *image
+    command: ["python", "-m", "rkjo_kernel.workflow.schema_bootstrap"]
+    environment:
+      <<: [*runtime, *database-urls]
+      RKJO_GUARD_ROLE: migrate
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+    logging: *logging
+
+  api:
+    <<: *image
+    command: ["uvicorn", "rkjo_api.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers", "--forwarded-allow-ips", "*"]
+    environment:
+      <<: [*runtime, *database-urls]
+      RKJO_GUARD_ROLE: api
+      RKJO_JWT_SECRET: ${RKJO_JWT_SECRET:?}
+      RKJO_ADMIN_API_KEY: ${RKJO_ADMIN_API_KEY:?}
+      RKJO_OPERATOR_API_KEY: ${RKJO_OPERATOR_API_KEY:-}
+      RKJO_VIEWER_API_KEY: ${RKJO_VIEWER_API_KEY:-}
+      RKJO_API_TENANT_ID: ${RKJO_API_TENANT_ID:-}
+      RKJO_VIEWER_TENANT_ID: ${RKJO_VIEWER_TENANT_ID:-}
+      RKJO_OPERATOR_TENANT_ID: ${RKJO_OPERATOR_TENANT_ID:-}
+      RKJO_ADMIN_TENANT_ID: ${RKJO_ADMIN_TENANT_ID:-}
+    ports:
+      - "127.0.0.1:${RKJO_API_PORT:-8000}:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      workflow-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 15s
+    restart: unless-stopped
+    logging: *logging
+
+  worker:
+    <<: *image
+    command: ["python", "-m", "rkjo_worker.main"]
+    environment:
+      <<: [*runtime, *database-urls]
+      RKJO_GUARD_ROLE: worker
+      RKJO_WORKFLOW_RESULT_SECRET: ${RKJO_WORKFLOW_RESULT_SECRET:?}
+      RKJO_WORKER_AGENT_NAME: rkjo.platform.worker
+      RKJO_WORKER_QUEUE: rkjo.platform.worker
+      RKJO_WORKER_HEALTH_PORT: "8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      workflow-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/live"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 15s
+    restart: unless-stopped
+    logging: *logging
+
+  workflow-results:
+    <<: *image
+    command: ["python", "-m", "rkjo_worker.workflow_result_consumer"]
+    environment:
+      <<: [*runtime, *database-urls]
+      RKJO_GUARD_ROLE: results
+      RKJO_WORKFLOW_RESULT_SECRET: ${RKJO_WORKFLOW_RESULT_SECRET:?}
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      workflow-migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    logging: *logging
+
+  workflow-outbox:
+    <<: *image
+    command: ["python", "-m", "rkjo_worker.outbox_worker"]
+    environment:
+      <<: [*runtime, *database-urls]
+      RKJO_GUARD_ROLE: outbox
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      workflow-migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+    logging: *logging
+
+  postgres-backup:
+    # Daily pg_dump at BACKUP_HOUR (UTC), kept BACKUP_RETENTION_DAYS days in the
+    # postgres_backups volume and, when BACKUP_S3_BUCKET is set, copied off-site.
+    build:
+      context: deploy/backup
+    entrypoint: ["rkjo-backup-daily"]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@postgres:5432/${POSTGRES_DB:?}
+      BACKUP_HOUR: ${BACKUP_HOUR:-03}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+      BACKUP_S3_BUCKET: ${BACKUP_S3_BUCKET:-}
+      BACKUP_S3_ENDPOINT: ${BACKUP_S3_ENDPOINT:-}
+      AWS_ACCESS_KEY_ID: ${BACKUP_S3_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${BACKUP_S3_SECRET_ACCESS_KEY:-}
+      AWS_DEFAULT_REGION: ${BACKUP_S3_REGION:-auto}
+    volumes:
+      - postgres_backups:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+    logging: *logging
+
+volumes:
+  postgres_data:
+  rabbitmq_data:
+  postgres_backups:

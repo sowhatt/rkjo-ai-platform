@@ -30,7 +30,14 @@ PROTECTED_PATH_PREFIXES = (
     "/metrics",
     "/rag",
     "/education",
+    "/omnichannel",
+    "/internal/omnichannel",
+    "/agents",
+    "/v1",
 )
+
+# Public API documentation is readable without credentials.
+PUBLIC_PATHS = frozenset({"/v1/openapi.json", "/v1/docs", "/v1/docs/oauth2-redirect"})
 
 
 def _read_secret(
@@ -88,6 +95,9 @@ def is_protected_path(
     path: str,
 ) -> bool:
     """Return whether authentication is required."""
+
+    if path in PUBLIC_PATHS:
+        return False
 
     return any(
         path == prefix
@@ -222,6 +232,9 @@ def required_role_for_request(
         if normalized_method == "DELETE":
             return ApiRole.ADMIN
 
+    if path.startswith("/education/courses/") and path.endswith("/learner-answer") and normalized_method == "POST":
+        return ApiRole.VIEWER
+
     if path.startswith(
         "/education"
     ):
@@ -238,8 +251,57 @@ def required_role_for_request(
         if normalized_method == "DELETE":
             return ApiRole.ADMIN
 
+    if path == "/agents" or path.startswith("/agents/"):
+        if normalized_method == "GET":
+            return ApiRole.VIEWER
+        if normalized_method == "POST":
+            return ApiRole.OPERATOR
+
+    if path.startswith("/omnichannel"):
+        if normalized_method == "GET":
+            return ApiRole.VIEWER
+        if normalized_method == "POST" and path.endswith("/acknowledge"):
+            return ApiRole.OPERATOR
+        return ApiRole.ADMIN
+
+    if path == "/v1" or path.startswith("/v1/"):
+        return required_role_for_v1(normalized_method, path)
+
     # Protected resources default to
     # the safest privilege.
+    return ApiRole.ADMIN
+
+
+def required_role_for_v1(method: str, path: str) -> ApiRole:
+    """Minimum role per public /v1 operation (deny-by-default to ADMIN)."""
+
+    if path.startswith("/v1/admin"):
+        return ApiRole.ADMIN
+
+    if path == "/v1/me" and method == "GET":
+        return ApiRole.VIEWER
+
+    # Answering is read-only even though POST carries the question.
+    if path in {"/v1/ask", "/v1/chat"} and method == "POST":
+        return ApiRole.VIEWER
+
+    if path == "/v1/documents" or path.startswith("/v1/documents/"):
+        if method == "GET":
+            return ApiRole.VIEWER
+        if method == "POST":
+            return ApiRole.OPERATOR
+        return ApiRole.ADMIN
+
+    if path == "/v1/workflows" or path.startswith("/v1/workflows/"):
+        if method == "GET":
+            return ApiRole.VIEWER
+        if method == "POST":
+            return ApiRole.OPERATOR
+        return ApiRole.ADMIN
+
+    if path == "/v1/webhooks" or path.startswith("/v1/webhooks/"):
+        return ApiRole.OPERATOR
+
     return ApiRole.ADMIN
 
 

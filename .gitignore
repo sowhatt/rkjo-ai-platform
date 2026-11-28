@@ -5,6 +5,10 @@
 .env
 .env.local
 .env.*.local
+.env.production
+.env.prod
+.env.staging
+*.dump
 
 # Cache Python
 __pycache__/
@@ -12,6 +16,7 @@ __pycache__/
 
 # Pytest
 .pytest_cache/
+.test-results/
 
 # macOS
 .DS_Store

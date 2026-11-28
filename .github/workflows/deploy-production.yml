@@ -1,0 +1,98 @@
+name: Deploy production
+# Runs after the qualification workflow succeeds on main (or by hand).
+# 1. Publishes the API/worker image and the backup image to GHCR, tagged with
+#    the commit SHA and "latest".
+# 2. When the repository variable RAILWAY_DEPLOY_ENABLED is "true", deploys that
+#    commit to the Railway production services. The job uses the GitHub
+#    environment "production": add required reviewers there to gate each
+#    release by hand.
+#
+# Required settings (Settings > Secrets and variables > Actions):
+#   secret   RAILWAY_TOKEN            Railway project token for the prod project
+#   variable RAILWAY_DEPLOY_ENABLED   "true" to deploy (anything else: image only)
+#   variable RAILWAY_SERVICES         space-separated service names, e.g.
+#                                     "rkjo-api rkjo-worker rkjo-results rkjo-outbox"
+#   variable RAILWAY_ENVIRONMENT      optional, defaults to "production"
+on:
+  workflow_run:
+    workflows: [Platform consolidation qualification]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      sha: ${{ steps.sha.outputs.sha }}
+    steps:
+      - id: sha
+        run: echo "sha=${{ github.event.workflow_run.head_sha || github.sha }}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.sha.outputs.sha }}
+      - name: Refuse to publish anything but main
+        if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/main'
+        run: |
+          echo "Production deploys run from main only (got ${{ github.ref }})." >&2
+          exit 1
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and push images
+        env:
+          SHA: ${{ steps.sha.outputs.sha }}
+        run: |
+          repo="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker build -t "$repo:$SHA" -t "$repo:latest" .
+          docker build -t "$repo-backup:$SHA" -t "$repo-backup:latest" deploy/backup
+          docker push --all-tags "$repo"
+          docker push --all-tags "$repo-backup"
+          echo "Published $repo:$SHA" >> "$GITHUB_STEP_SUMMARY"
+
+  railway:
+    needs: image
+    if: vars.RAILWAY_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    env:
+      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+      RAILWAY_ENV: ${{ vars.RAILWAY_ENVIRONMENT || 'production' }}
+      SERVICES: ${{ vars.RAILWAY_SERVICES }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.image.outputs.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm install -g @railway/cli
+      - name: Deploy each service from this commit
+        run: |
+          test -n "$RAILWAY_TOKEN" || { echo "RAILWAY_TOKEN secret is missing" >&2; exit 1; }
+          test -n "$SERVICES" || { echo "RAILWAY_SERVICES variable is missing" >&2; exit 1; }
+          for service in $SERVICES; do
+            echo "::group::Deploy $service"
+            railway up --ci --service "$service" --environment "$RAILWAY_ENV"
+            echo "::endgroup::"
+          done
+          echo "Deployed ${{ needs.image.outputs.sha }} to $SERVICES ($RAILWAY_ENV)" >> "$GITHUB_STEP_SUMMARY"
