@@ -168,7 +168,8 @@ class AgentLoopExecutor:
                 input_tokens=response.usage.input_tokens,
                 output_tokens=response.usage.output_tokens,
             )
-            assistant = LLMMessage(role="assistant", content=response.content, tool_calls=response.tool_calls)
+            assistant = LLMMessage(role="assistant", content=response.content, tool_calls=response.tool_calls,
+                                   provider_state=response.provider_state)
             messages.append(assistant)
             data["messages"].append(message_to_dict(assistant))
             if not response.tool_calls:

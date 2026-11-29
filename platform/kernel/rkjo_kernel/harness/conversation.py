@@ -18,6 +18,8 @@ def message_to_dict(message: LLMMessage) -> dict[str, Any]:
         item["tool_call_id"] = message.tool_call_id
     if message.name is not None:
         item["name"] = message.name
+    if message.provider_state is not None:
+        item["provider_state"] = message.provider_state
     return item
 
 
@@ -35,6 +37,7 @@ def message_from_dict(item: dict[str, Any]) -> LLMMessage:
         ),
         tool_call_id=item.get("tool_call_id"),
         name=item.get("name"),
+        provider_state=item.get("provider_state"),
     )
 
 

@@ -10,11 +10,18 @@ annotated-types==0.8.0 \
     # via
     #   -c requirements-test-lock.txt
     #   pydantic
+anthropic==2.14.0 \
+    --hash=sha256:5cf986851f61c0858ac88c6f7c28490369a68ff4a89c309849605b764da0664d \
+    --hash=sha256:afb02f4df8efba429ff769bbfd71340d8b244b41ba42c073a45cc307702549fe
+    # via
+    #   -c requirements-test-lock.txt
+    #   -r requirements-prod.txt
 anyio==4.16.0 \
     --hash=sha256:59bb03251907983d1603d27c3087ddb1e93299ea2163adcdba37899a4fb12ffb \
     --hash=sha256:c66ae634e0b8228396b801741beb3294326d4b6102f7bba4041c0dfb58c29026
     # via
     #   -c requirements-test-lock.txt
+    #   anthropic
     #   httpx
     #   httpx2
     #   openai
@@ -200,6 +207,12 @@ cryptography==50.0.2 \
     # via
     #   -c requirements-test-lock.txt
     #   pyjwt
+docstring-parser==0.18.0 \
+    --hash=sha256:292510982205c12b1248696f44959db3cdd1740237a968ea1e2e7a900eeb2015 \
+    --hash=sha256:b3fcbed555c47d8479be0796ef7e19c2670d428d72e96da63f3a40122860374b
+    # via
+    #   -c requirements-test-lock.txt
+    #   anthropic
 fastapi==0.162.2 \
     --hash=sha256:9ebd2a69b579141315b2447d8e3f518e6fd909abd6c01cac5cc6b06d5c8841f4 \
     --hash=sha256:d0584f9662317e01140df94c64f4bed1d8b059fe35496e30c9c92f70e6e5ff15
@@ -359,6 +372,7 @@ httpx2==2.16.0 \
     --hash=sha256:fd2c5d7909e8d86fe92d53020c310ca0e4e431b838c207c5754b9bbf0308d49a
     # via
     #   -c requirements-test-lock.txt
+    #   anthropic
     #   openai
 httpx2-jsfetch==1.0 ; sys_platform == 'emscripten' \
     --hash=sha256:70a0e3eabfef7cce5ad9c629f7d01ca05e418f586646f4ddf14782e4c1454c60 \
@@ -480,6 +494,7 @@ jiter==0.19.0 \
     --hash=sha256:fe16c8e0caf7513c6b4e1c6466761b153aa16c4e18a84ddcf6dcf731b2bace1a
     # via
     #   -c requirements-test-lock.txt
+    #   anthropic
     #   openai
 openai==3.48.0 \
     --hash=sha256:1a798238712133c237712907cc68a059c10b264ca284b9d7f1c253212db67802 \
@@ -492,6 +507,7 @@ opentelemetry-api==1.45.2 \
     --hash=sha256:d7b0008e21e5fd61cbe7a7f34ca3b6905a78ab677d9bc395e299359c75cda6b4
     # via
     #   -c requirements-test-lock.txt
+    #   anthropic
     #   fastapi
 pgvector==0.5.1 \
     --hash=sha256:94998a54b801b1075d623b8fa677fcb8210a7977b88f8e2203ab115c155af2e4 \
@@ -593,6 +609,7 @@ pydantic==2.14.3 \
     # via
     #   -c requirements-test-lock.txt
     #   -r requirements-prod.txt
+    #   anthropic
     #   fastapi
     #   openai
     #   pydantic-settings
@@ -853,6 +870,7 @@ sniffio==1.3.1 \
     --hash=sha256:f4324edc670a0f49750a81b895f35c3adb843cca46f0530f79fc1babb23789dc
     # via
     #   -c requirements-test-lock.txt
+    #   anthropic
     #   openai
 starlette==1.10.0 \
     --hash=sha256:478c0ab3b4ced6e82719849c118fa406f0278a3499c1a898cd15cd31bdc38ce4 \
@@ -872,6 +890,7 @@ typing-extensions==4.16.0 \
     --hash=sha256:dc983d19a509c94dba722ee6abd33940f7c05a89e243c47e907eb4db6f1a43e5
     # via
     #   -c requirements-test-lock.txt
+    #   anthropic
     #   anyio
     #   fastapi
     #   httpx2

@@ -10,3 +10,4 @@ pgvector
 pypdf
 python-multipart
 openai
+anthropic
