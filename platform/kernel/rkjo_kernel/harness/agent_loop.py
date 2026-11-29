@@ -279,8 +279,12 @@ class AgentLoopExecutor:
             entry["subagent_run_id"] = output.run_id
             output = output.output
         if "rag" in tool.tags and isinstance(output, dict):
+            from rkjo_kernel.rag.rag_answering import source_excerpt
+
             entry["sources"] = [
-                {key: item.get(key) for key in ("citation", "document_id", "chunk_id", "score", "page_number")}
+                {**{key: item.get(key) for key in ("citation", "document_id", "chunk_id", "score", "page_number",
+                                                   "filename")},
+                 "excerpt": source_excerpt(item.get("content"))}
                 for item in output.get("results") or ()
                 if isinstance(item, dict)
             ]

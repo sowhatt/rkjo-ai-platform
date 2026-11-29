@@ -6,7 +6,15 @@
 
 export type ChatRole = "user" | "assistant";
 export type ChatMessage = { role: ChatRole; content: string };
-export type Source = { citation: number; document_id: string; chunk_id: string; score: number };
+export type Source = {
+  citation: number;
+  document_id: string;
+  chunk_id: string;
+  score: number;
+  page_number?: number | null;
+  filename?: string | null;
+  excerpt?: string | null;
+};
 export type ChatResponse = { conversation_id: string; answer: string; sources: Source[] };
 
 export type DocumentItem = {

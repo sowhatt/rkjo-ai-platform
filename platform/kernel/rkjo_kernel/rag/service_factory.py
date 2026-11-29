@@ -1,7 +1,12 @@
 """Shared, configured retrieval factory for API and platform workers."""
 import os
 from rkjo_kernel.rag.chunking import TextChunker
-from rkjo_kernel.rag.embedding_factory import build_embedding_provider, get_embedding_dimensions, get_embedding_space
+from rkjo_kernel.rag.embedding_factory import (
+    build_embedding_provider,
+    get_embedding_dimensions,
+    get_embedding_space,
+    rag_table,
+)
 from rkjo_kernel.rag.postgres_vector_store import PostgresPgVectorStore
 from rkjo_kernel.rag.privacy import RuleBasedPIISanitizer, SanitizationMode
 from rkjo_kernel.rag.retriever import Retriever
@@ -20,7 +25,7 @@ def build_search_service(*, database_url=None) -> SemanticSearchService:
     vector_store = PostgresPgVectorStore(
         database_url=database_url,
         dimensions=dimensions,
-        table_name="rag_chunks",
+        table_name=rag_table("chunks"),
         embedding_space=get_embedding_space(),
     )
 
@@ -45,7 +50,7 @@ def build_search_service(*, database_url=None) -> SemanticSearchService:
         lexical_retriever = (
             PostgresLexicalRetriever(
                 database_url=database_url,
-                table_name="rag_chunks",
+                table_name=rag_table("chunks"),
                 embedding_space=(
                     get_embedding_space()
                 ),

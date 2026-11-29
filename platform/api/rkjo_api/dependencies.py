@@ -6,6 +6,7 @@ import os
 from rkjo_kernel.events.rabbitmq_event_bus import RabbitMQEventBus
 from rkjo_kernel.rag.chunking import TextChunker
 from rkjo_kernel.rag.embedding_factory import (
+    rag_table,
     build_embedding_provider,
     get_embedding_dimensions,
     get_embedding_space,
@@ -177,7 +178,7 @@ def get_rag_ingestion_pipeline() -> DocumentIngestionPipeline:
     vector_store = PostgresPgVectorStore(
         database_url=database_url,
         dimensions=dimensions,
-        table_name="rag_chunks",
+        table_name=rag_table("chunks"),
         embedding_space=get_embedding_space(),
     )
 
@@ -185,7 +186,7 @@ def get_rag_ingestion_pipeline() -> DocumentIngestionPipeline:
 
     hash_registry = PostgresDocumentHashRegistry(
         database_url=database_url,
-        table_name="rag_document_hashes",
+        table_name=rag_table("document_hashes"),
     )
 
     hash_registry.initialize_schema()
@@ -222,7 +223,7 @@ def get_rag_document_lifecycle_service(
     vector_store = PostgresPgVectorStore(
         database_url=database_url,
         dimensions=dimensions,
-        table_name="rag_chunks",
+        table_name=rag_table("chunks"),
         embedding_space=get_embedding_space(),
     )
 
@@ -230,7 +231,7 @@ def get_rag_document_lifecycle_service(
 
     hash_registry = PostgresDocumentHashRegistry(
         database_url=database_url,
-        table_name="rag_document_hashes",
+        table_name=rag_table("document_hashes"),
     )
 
     hash_registry.initialize_schema()
@@ -253,12 +254,12 @@ def get_rag_document_replacement_service(
     version_repository = (
         PostgresDocumentVersionRepository(
             database_url=database_url,
-            document_table_name="rag_documents",
+            document_table_name=rag_table("documents"),
             version_table_name=(
-                "rag_document_versions"
+                rag_table("document_versions")
             ),
             version_chunk_table_name=(
-                "rag_document_version_chunks"
+                rag_table("document_version_chunks")
             ),
         )
     )
@@ -272,18 +273,18 @@ def get_rag_document_replacement_service(
         replacement_repository=(
             PostgresDocumentReplacementRepository(
                 database_url=database_url,
-                chunk_table_name="rag_chunks",
+                chunk_table_name=rag_table("chunks"),
                 hash_table_name=(
-                    "rag_document_hashes"
+                    rag_table("document_hashes")
                 ),
                 document_table_name=(
-                    "rag_documents"
+                    rag_table("documents")
                 ),
                 version_table_name=(
-                    "rag_document_versions"
+                    rag_table("document_versions")
                 ),
                 version_chunk_table_name=(
-                    "rag_document_version_chunks"
+                    rag_table("document_version_chunks")
                 ),
                 embedding_space=(
                     get_embedding_space()
@@ -304,13 +305,13 @@ def get_rag_document_version_history_service(
         PostgresDocumentVersionRepository(
             database_url=get_database_url(),
             document_table_name=(
-                "rag_documents"
+                rag_table("documents")
             ),
             version_table_name=(
-                "rag_document_versions"
+                rag_table("document_versions")
             ),
             version_chunk_table_name=(
-                "rag_document_version_chunks"
+                rag_table("document_version_chunks")
             ),
         )
     )
@@ -331,10 +332,10 @@ def get_rag_document_restore_repository(
     version_repository = (
         PostgresDocumentVersionRepository(
             database_url=database_url,
-            document_table_name="rag_documents",
-            version_table_name="rag_document_versions",
+            document_table_name=rag_table("documents"),
+            version_table_name=rag_table("document_versions"),
             version_chunk_table_name=(
-                "rag_document_version_chunks"
+                rag_table("document_version_chunks")
             ),
         )
     )
@@ -343,12 +344,12 @@ def get_rag_document_restore_repository(
 
     return PostgresDocumentRestoreRepository(
         database_url=database_url,
-        chunk_table_name="rag_chunks",
-        hash_table_name="rag_document_hashes",
-        document_table_name="rag_documents",
-        version_table_name="rag_document_versions",
+        chunk_table_name=rag_table("chunks"),
+        hash_table_name=rag_table("document_hashes"),
+        document_table_name=rag_table("documents"),
+        version_table_name=rag_table("document_versions"),
         version_chunk_table_name=(
-            "rag_document_version_chunks"
+            rag_table("document_version_chunks")
         ),
         embedding_space=get_embedding_space(),
     )

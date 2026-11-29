@@ -138,10 +138,16 @@ export default function AssistantPage() {
                   <summary className="cursor-pointer select-none">
                     {turn.sources.length} source{turn.sources.length > 1 ? "s" : ""}
                   </summary>
-                  <ul className="mt-2 space-y-1">
+                  <ul className="mt-2 space-y-2">
                     {turn.sources.map((source) => (
-                      <li key={`${source.document_id}-${source.chunk_id}`} className="font-mono">
-                        [{source.citation}] {source.document_id} · {source.chunk_id} · {source.score.toFixed(3)}
+                      <li key={`${source.document_id}-${source.chunk_id}`} className="rounded-lg border border-zinc-200 bg-white px-3 py-2">
+                        <div className="flex flex-wrap items-baseline gap-x-2 text-zinc-700">
+                          <span className="font-mono">[{source.citation}]</span>
+                          <span className="font-medium">{source.filename || "Document"}</span>
+                          {source.page_number ? <span>· page {source.page_number}</span> : null}
+                          <span className="text-zinc-400">· pertinence {source.score.toFixed(2)}</span>
+                        </div>
+                        {source.excerpt ? <p className="mt-1 leading-relaxed text-zinc-600">{source.excerpt}</p> : null}
                       </li>
                     ))}
                   </ul>

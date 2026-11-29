@@ -62,7 +62,9 @@ def get_webhook_store():
 def get_document_catalog():
     from rkjo_kernel.public_api.documents import PostgresDocumentCatalog
 
-    return PostgresDocumentCatalog(get_database_url())
+    from rkjo_kernel.rag.embedding_factory import rag_table
+
+    return PostgresDocumentCatalog(get_database_url(), table_name=rag_table("chunks"))
 
 
 def get_run_catalog():

@@ -13,6 +13,8 @@ class AnswerSource:
     chunk_id: str
     score: float
     page_number: int | None = None
+    filename: str | None = None
+    excerpt: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

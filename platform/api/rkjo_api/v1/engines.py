@@ -55,7 +55,8 @@ class RagAskEngine:
             conversation_id=request.conversation_id or request.request_id,
             sources=tuple(
                 AskSource(citation=s.citation, document_id=s.document_id, chunk_id=s.chunk_id, score=s.score,
-                          page_number=getattr(s, "page_number", None))
+                          page_number=getattr(s, "page_number", None), filename=getattr(s, "filename", None),
+                          excerpt=getattr(s, "excerpt", None))
                 for s in result.sources
             ),
         )

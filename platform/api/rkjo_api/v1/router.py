@@ -132,6 +132,8 @@ class Source(BaseModel):
     chunk_id: str
     score: float
     page_number: int | None = None
+    filename: str | None = None
+    excerpt: str | None = None
 
 
 class AnswerResponse(BaseModel):
@@ -182,7 +184,8 @@ def _run_ask(request: Request, identity: AuthenticatedIdentity, engine: AskEngin
         conversation_id=result.conversation_id,
         answer=result.answer,
         sources=[Source(citation=s.citation, document_id=s.document_id, chunk_id=s.chunk_id, score=s.score,
-                        page_number=s.page_number) for s in result.sources],
+                        page_number=s.page_number, filename=getattr(s, "filename", None),
+                        excerpt=getattr(s, "excerpt", None)) for s in result.sources],
         tool_calls=list(result.tool_calls),
         usage=result.usage,
     )

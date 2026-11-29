@@ -105,6 +105,8 @@ class HarnessAskEngine:
                     chunk_id=str(s.get("chunk_id")),
                     score=float(s.get("score") or 0.0),
                     page_number=s.get("page_number"),
+                    filename=s.get("filename") or None,
+                    excerpt=s.get("excerpt") or None,
                 )
                 for index, s in enumerate(sources_from_result(result), start=1)
             ),

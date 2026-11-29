@@ -22,6 +22,8 @@ Rules:
 - If the context does not contain enough information, explicitly say that the
   available sources do not provide enough information.
 - Keep the answer concise and precise.
+- Always answer in the language of the QUESTION (French question, French
+  answer), whatever the language of the context.
 """
 
 
