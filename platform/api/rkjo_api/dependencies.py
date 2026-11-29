@@ -154,6 +154,19 @@ def get_metrics_registry() -> MetricsRegistry:
     return _metrics_registry
 
 
+def get_pdf_ocr():
+    """Local Tesseract OCR for scanned PDF pages, when RKJO_RAG_OCR_ENABLED=true."""
+
+    if os.getenv("RKJO_RAG_OCR_ENABLED", "").strip().lower() != "true":
+        return None
+
+    from rkjo_kernel.rag.local_pdf_ocr import LocalTesseractPDFOCR
+
+    return LocalTesseractPDFOCR(
+        language=os.getenv("RKJO_RAG_OCR_LANGUAGE", "fra+eng").strip() or "fra+eng",
+    )
+
+
 def get_rag_ingestion_pipeline() -> DocumentIngestionPipeline:
     """Build the production RAG ingestion pipeline."""
 
@@ -178,7 +191,7 @@ def get_rag_ingestion_pipeline() -> DocumentIngestionPipeline:
     hash_registry.initialize_schema()
 
     return DocumentIngestionPipeline(
-        loader=CompositeDocumentLoader(),
+        loader=CompositeDocumentLoader(ocr=get_pdf_ocr()),
         retriever=Retriever(
             chunker=TextChunker(
                 chunk_size=1000,

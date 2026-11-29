@@ -5,7 +5,8 @@ import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEven
 import { Card, Empty, ErrorBox, PageHeader, buttonPrimary, buttonSecondary, inputClass } from "@/components/ui";
 import { formatDate, rkjo, type DocumentItem, type UploadResult } from "@/lib/rkjo-client";
 
-const ACCEPT = ".pdf,.txt,.md,.markdown,.docx,.png,.jpg,.jpeg";
+// Must match the API (rkjo_api.rag.SUPPORTED_SUFFIXES); scanned PDFs are OCRed server-side.
+const ACCEPT = ".pdf,.txt,.md,.markdown";
 const MAX_BYTES = 25 * 1024 * 1024;
 
 export default function DocumentsPage() {

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from pathlib import Path
+from typing import Protocol
 
 from pypdf import PdfReader
 
@@ -60,10 +61,41 @@ class PlainTextDocumentLoader(DocumentLoader):
         )
 
 
+class PageOCR(Protocol):
+    """Anything that can OCR one page of a PDF (see LocalTesseractPDFOCR)."""
+
+    def recognize_page(
+        self, *, pdf_path: Path, tenant_id: str,
+        document_id: str, page_number: int,
+    ): ...
+
+
+# A page with less extractable text than this is treated as scanned.
+OCR_MIN_PAGE_CHARACTERS = 20
+
+
 class PdfDocumentLoader(DocumentLoader):
+    """Extract PDF text; optionally OCR pages that have no text layer."""
+
+    def __init__(self, ocr: PageOCR | None = None) -> None:
+        self.ocr = ocr
 
     def supports(self, path: Path) -> bool:
         return path.suffix.lower() == ".pdf"
+
+    def _ocr_page(self, path: Path, page_number: int) -> str:
+        if self.ocr is None:
+            return ""
+        try:
+            # Provenance placeholders: the loader runs before the document id
+            # and tenant are bound; the caller already authorised the upload.
+            result = self.ocr.recognize_page(
+                pdf_path=path, tenant_id="ingestion",
+                document_id="pending", page_number=page_number,
+            )
+        except (RuntimeError, ValueError):
+            return ""
+        return normalize_text(result.text or "")
 
     def load(self, path: Path) -> LoadedDocument:
         if not path.exists():
@@ -72,15 +104,19 @@ class PdfDocumentLoader(DocumentLoader):
         reader = PdfReader(str(path))
 
         pages = []
+        ocr_pages: list[int] = []
 
-        for page in reader.pages:
-            text = page.extract_text()
+        for index, page in enumerate(reader.pages, start=1):
+            normalized = normalize_text(page.extract_text() or "")
 
-            if text:
-                normalized = normalize_text(text)
+            if len(normalized) < OCR_MIN_PAGE_CHARACTERS:
+                recognized = self._ocr_page(path, index)
+                if len(recognized) > len(normalized):
+                    normalized = recognized
+                    ocr_pages.append(index)
 
-                if normalized:
-                    pages.append(normalized)
+            if normalized:
+                pages.append(normalized)
 
         content = normalize_text(
             "\n\n".join(pages)
@@ -89,25 +125,31 @@ class PdfDocumentLoader(DocumentLoader):
         if not content:
             raise ValueError(
                 "PDF contains no extractable text."
+                if self.ocr is not None
+                else "PDF contains no extractable text (OCR is disabled)."
             )
+
+        metadata: dict = {
+            "filename": path.name,
+            "suffix": ".pdf",
+            "page_count": len(reader.pages),
+        }
+        if ocr_pages:
+            metadata["ocr_pages"] = ocr_pages
 
         return LoadedDocument(
             content=content,
             source_path=path,
             source_type="pdf",
-            metadata={
-                "filename": path.name,
-                "suffix": ".pdf",
-                "page_count": len(reader.pages),
-            },
+            metadata=metadata,
         )
 
 
 class CompositeDocumentLoader:
 
-    def __init__(self) -> None:
+    def __init__(self, *, ocr: PageOCR | None = None) -> None:
         self.loaders = [
-            PdfDocumentLoader(),
+            PdfDocumentLoader(ocr=ocr),
             PlainTextDocumentLoader(),
         ]
 

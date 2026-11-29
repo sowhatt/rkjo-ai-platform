@@ -179,6 +179,7 @@ export async function refreshSession(session: Session): Promise<Session | null> 
 
 export async function endSessionUrl(idToken: string | null): Promise<string | null> {
   try {
+    if (getAuthConfig().mode !== "oidc") return null;
     const { end_session_endpoint } = await discover();
     if (!end_session_endpoint) return null;
     const url = new URL(end_session_endpoint);

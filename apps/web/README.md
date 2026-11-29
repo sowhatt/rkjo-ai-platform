@@ -41,6 +41,24 @@ browser ──cookie──▶ Next.js (BFF) ──Bearer <user token>──▶ R
 | `RKJO_WEB_OIDC_CLIENT_SECRET` | no | Set for a confidential client (recommended). Leave empty for a public PKCE client. |
 | `RKJO_WEB_OIDC_SCOPES` | no | Default `openid profile email`. |
 
+### Staging sign-in without an identity provider
+
+For staging or demos only, `RKJO_WEB_AUTH_MODE=password` replaces OIDC with one
+shared password. The console then mints its own 12-hour HS256 token, signed
+with the API's `RKJO_JWT_SECRET`, for one fixed tenant and role. It is refused
+when `APP_ENV=production`.
+
+| Variable | Purpose |
+| --- | --- |
+| `RKJO_WEB_AUTH_MODE` | `password` (default `oidc`). |
+| `RKJO_WEB_LOGIN_PASSWORD` | Shared password, at least 12 characters. |
+| `RKJO_JWT_SECRET` | Same value as the API's. |
+| `RKJO_WEB_LOGIN_TENANT` | Tenant every signed-in user works in. |
+| `RKJO_WEB_LOGIN_ROLE` | `admin` (default), `operator` or `viewer`. |
+| `RKJO_WEB_LOGIN_SUBJECT` | Subject of the token, default `staging-user`. |
+
+The OIDC variables are not needed in this mode.
+
 ### Identity provider client (Keycloak example)
 
 Create a client `rkjo-web` in the realm the API trusts:
@@ -63,6 +81,7 @@ npm run lint -- --max-warnings=0
 npm run build
 node tests/proxy-security.mjs   # legacy relay routes
 node tests/console-auth.mjs     # login, session, refresh, /v1 relay, CSRF, logout
+node tests/console-password.mjs # staging password sign-in
 ```
 
 Both tests run the real `next start` server against synthetic upstreams.
