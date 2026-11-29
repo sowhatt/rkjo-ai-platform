@@ -17,6 +17,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, Response, Security, UploadFile
 from fastapi.security import APIKeyHeader, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field
+from starlette.concurrency import run_in_threadpool
 
 from rkjo_api.dependencies import (
     get_async_dispatcher,
@@ -259,8 +260,9 @@ async def upload_document(response: Response, request: Request, file: UploadFile
     parsed = bind_identity_metadata_tenant(identity=identity, metadata=parse_metadata(metadata))
     temporary_path = await persist_upload_temporarily(file)
     try:
-        result = pipeline.ingest_file(temporary_path, document_id=document_id,
-                                      metadata={**parsed, "original_filename": file.filename or ""})
+        # Ingestion is blocking (OCR, embeddings, inserts): keep it off the event loop.
+        result = await run_in_threadpool(pipeline.ingest_file, temporary_path, document_id=document_id,
+                                         metadata={**parsed, "original_filename": file.filename or ""})
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     finally:

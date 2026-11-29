@@ -84,7 +84,7 @@ class PostgresPgVectorStore(VectorStore):
             )
 
             connection.execute(
-                sql.SQL(
+            sql.SQL(
                     """
                     CREATE TABLE IF NOT EXISTS {} (
                         chunk_id TEXT PRIMARY KEY,
@@ -112,7 +112,7 @@ class PostgresPgVectorStore(VectorStore):
             # vectors. They are never silently treated as belonging
             # to the currently configured embedding space.
             connection.execute(
-                sql.SQL(
+            sql.SQL(
                     """
                     ALTER TABLE {}
                     ADD COLUMN IF NOT EXISTS
@@ -130,7 +130,7 @@ class PostgresPgVectorStore(VectorStore):
             )
 
             connection.execute(
-                sql.SQL(
+            sql.SQL(
                     """
                     CREATE INDEX IF NOT EXISTS {}
                     ON {} (document_id)
@@ -146,7 +146,7 @@ class PostgresPgVectorStore(VectorStore):
             )
 
             connection.execute(
-                sql.SQL(
+            sql.SQL(
                     """
                     CREATE INDEX IF NOT EXISTS {}
                     ON {} (
@@ -166,7 +166,7 @@ class PostgresPgVectorStore(VectorStore):
             )
 
             connection.execute(
-                sql.SQL(
+            sql.SQL(
                     """
                     CREATE INDEX IF NOT EXISTS {}
                     ON {}
@@ -188,83 +188,84 @@ class PostgresPgVectorStore(VectorStore):
     ) -> None:
         """Insert or update one embedded document chunk."""
 
-        self._validate_embedding(
-            embedding
+        self.add_many([(chunk, embedding)])
+
+    def add_many(
+        self,
+        items: Sequence[tuple[DocumentChunk, list[float]]],
+    ) -> None:
+        """Insert or update chunks in one connection and transaction."""
+
+        if not items:
+            return
+        for _, embedding in items:
+            self._validate_embedding(embedding)
+
+        space = self.embedding_space
+        rows = [
+            (
+                chunk.chunk_id,
+                chunk.document_id,
+                chunk.content,
+                chunk.chunk_index,
+                Jsonb(chunk.metadata),
+                Vector(embedding),
+                space.provider if space else None,
+                space.model if space else None,
+                space.dimensions if space else None,
+            )
+            for chunk, embedding in items
+        ]
+        statement = (
+            sql.SQL(
+                """
+                INSERT INTO {} (
+                    chunk_id,
+                    document_id,
+                    content,
+                    chunk_index,
+                    metadata,
+                    embedding,
+                    embedding_provider,
+                    embedding_model,
+                    embedding_dimensions
+                )
+                VALUES (
+                    %s,
+                    %s,
+                    %s,
+                    %s,
+                    %s,
+                    %s,
+                    %s,
+                    %s,
+                    %s
+                )
+                ON CONFLICT (chunk_id)
+                DO UPDATE SET
+                    document_id = EXCLUDED.document_id,
+                    content = EXCLUDED.content,
+                    chunk_index = EXCLUDED.chunk_index,
+                    metadata = EXCLUDED.metadata,
+                    embedding = EXCLUDED.embedding,
+                    embedding_provider =
+                        EXCLUDED.embedding_provider,
+                    embedding_model =
+                        EXCLUDED.embedding_model,
+                    embedding_dimensions =
+                        EXCLUDED.embedding_dimensions
+                """
+            ).format(
+                sql.Identifier(
+                    self.table_name
+                )
+            )
         )
 
         with self._connect() as connection:
-            connection.execute(
-                sql.SQL(
-                    """
-                    INSERT INTO {} (
-                        chunk_id,
-                        document_id,
-                        content,
-                        chunk_index,
-                        metadata,
-                        embedding,
-                        embedding_provider,
-                        embedding_model,
-                        embedding_dimensions
-                    )
-                    VALUES (
-                        %s,
-                        %s,
-                        %s,
-                        %s,
-                        %s,
-                        %s,
-                        %s,
-                        %s,
-                        %s
-                    )
-                    ON CONFLICT (chunk_id)
-                    DO UPDATE SET
-                        document_id = EXCLUDED.document_id,
-                        content = EXCLUDED.content,
-                        chunk_index = EXCLUDED.chunk_index,
-                        metadata = EXCLUDED.metadata,
-                        embedding = EXCLUDED.embedding,
-                        embedding_provider =
-                            EXCLUDED.embedding_provider,
-                        embedding_model =
-                            EXCLUDED.embedding_model,
-                        embedding_dimensions =
-                            EXCLUDED.embedding_dimensions
-                    """
-                ).format(
-                    sql.Identifier(
-                        self.table_name
-                    )
-                ),
-                (
-                    chunk.chunk_id,
-                    chunk.document_id,
-                    chunk.content,
-                    chunk.chunk_index,
-                    Jsonb(
-                        chunk.metadata
-                    ),
-                    Vector(
-                        embedding
-                    ),
-                    (
-                        self.embedding_space.provider
-                        if self.embedding_space
-                        else None
-                    ),
-                    (
-                        self.embedding_space.model
-                        if self.embedding_space
-                        else None
-                    ),
-                    (
-                        self.embedding_space.dimensions
-                        if self.embedding_space
-                        else None
-                    ),
-                ),
-            )
+            with connection.transaction():
+                with connection.cursor() as cursor:
+                    cursor.executemany(statement, rows)
 
     def search(
         self,
@@ -403,7 +404,7 @@ class PostgresPgVectorStore(VectorStore):
 
         with self._connect() as connection:
             cursor = connection.execute(
-                sql.SQL(
+            sql.SQL(
                     """
                     DELETE FROM {}
                     WHERE document_id = %s
@@ -427,7 +428,7 @@ class PostgresPgVectorStore(VectorStore):
 
         with self._connect() as connection:
             row = connection.execute(
-                sql.SQL(
+            sql.SQL(
                     """
                     SELECT COUNT(*)
                     FROM {}
@@ -457,7 +458,7 @@ class PostgresPgVectorStore(VectorStore):
             autocommit=True,
         ) as connection:
             connection.execute(
-                sql.SQL(
+            sql.SQL(
                     """
                     DROP TABLE IF EXISTS {}
                     """

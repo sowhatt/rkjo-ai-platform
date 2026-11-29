@@ -95,26 +95,22 @@ class DocumentIngestionPipeline:
             document
         )
 
-        prepared_chunks = []
-
         # Every embedding is computed BEFORE any persistent
-        # modification is allowed to happen.
-        for chunk in chunks:
-            embedding = (
-                self.retriever
-                .embedding_provider
-                .embed(chunk.content)
-            )
+        # modification is allowed to happen. Providers that support it
+        # embed in batches: a long document (e.g. a whole code) has
+        # thousands of chunks and one call per chunk takes minutes.
+        embeddings = _embed_all(
+            self.retriever.embedding_provider,
+            [chunk.content for chunk in chunks],
+        )
 
-            prepared_chunks.append(
-                PreparedChunk(
-                    chunk=chunk,
-                    embedding=tuple(
-                        float(value)
-                        for value in embedding
-                    ),
-                )
+        prepared_chunks = [
+            PreparedChunk(
+                chunk=chunk,
+                embedding=tuple(float(value) for value in embedding),
             )
+            for chunk, embedding in zip(chunks, embeddings, strict=True)
+        ]
 
         return PreparedIngestion(
             document_id=resolved_document_id,
@@ -145,13 +141,21 @@ class DocumentIngestionPipeline:
                 duplicate=True,
             )
 
-        for prepared_chunk in prepared.chunks:
-            self.retriever.vector_store.add(
-                chunk=prepared_chunk.chunk,
-                embedding=list(
-                    prepared_chunk.embedding
-                ),
+        store = self.retriever.vector_store
+        add_many = getattr(store, "add_many", None)
+        if callable(add_many):
+            add_many(
+                [
+                    (prepared_chunk.chunk, list(prepared_chunk.embedding))
+                    for prepared_chunk in prepared.chunks
+                ]
             )
+        else:
+            for prepared_chunk in prepared.chunks:
+                store.add(
+                    chunk=prepared_chunk.chunk,
+                    embedding=list(prepared_chunk.embedding),
+                )
 
         self.hash_registry.register(
             content_hash=prepared.content_hash,
@@ -164,3 +168,20 @@ class DocumentIngestionPipeline:
             chunk_count=prepared.chunk_count,
             duplicate=False,
         )
+
+
+EMBEDDING_BATCH_SIZE = 96
+
+
+def _embed_all(provider, texts: list[str]) -> list[list[float]]:
+    embed_batch = getattr(provider, "embed_batch", None)
+    if not callable(embed_batch):
+        return [provider.embed(text) for text in texts]
+    vectors: list[list[float]] = []
+    for start in range(0, len(texts), EMBEDDING_BATCH_SIZE):
+        batch = texts[start:start + EMBEDDING_BATCH_SIZE]
+        result = embed_batch(batch)
+        if len(result) != len(batch):
+            raise RuntimeError("Embedding provider returned an unexpected number of vectors.")
+        vectors.extend(result)
+    return vectors
