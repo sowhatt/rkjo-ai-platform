@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { authorizationUrl, randomToken } from "@/lib/server/oidc";
-import { getAuthConfig } from "@/lib/server/config";
+import { authMode, getAuthConfig } from "@/lib/server/config";
 import { safeReturnTo, writeLoginState } from "@/lib/server/session";
 
 export const dynamic = "force-dynamic";
@@ -9,6 +9,10 @@ export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   const returnTo = safeReturnTo(new URL(request.url).searchParams.get("returnTo"));
   try {
+    if (authMode() === "password") {
+      const query = returnTo !== "/" ? `?returnTo=${encodeURIComponent(returnTo)}` : "";
+      return NextResponse.redirect(`${getAuthConfig().baseUrl}/login${query}`, 302);
+    }
     const state = randomToken();
     const nonce = randomToken();
     const verifier = randomToken(48);

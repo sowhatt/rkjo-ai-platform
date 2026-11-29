@@ -10,6 +10,9 @@ WORKDIR /app
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         curl \
+        poppler-utils \
+        tesseract-ocr \
+        tesseract-ocr-fra \
     && rm -rf /var/lib/apt/lists/*
 
 # requirements-prod.lock pins every package (with hashes) to the versions the
