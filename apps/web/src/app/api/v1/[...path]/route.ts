@@ -18,6 +18,7 @@ const ALLOWED_ROOTS = new Set(["me", "chat", "conversations", "documents", "work
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
 const MAX_REQUEST_BYTES = 25 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+const UPLOAD_TIMEOUT_MS = 10 * 60 * 1000;
 const SAFE_HEADERS = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 
 function error(detail: string, status: number) {
@@ -54,6 +55,7 @@ async function relay(request: NextRequest, context: { params: Promise<{ path: st
     if (body.byteLength > MAX_REQUEST_BYTES) return error("Request too large.", 413);
   }
 
+  const isDocumentUpload = request.method === "POST" && path.length === 1 && path[0] === "documents";
   const target = `${apiBaseUrl()}/v1/${path.map(encodeURIComponent).join("/")}${request.nextUrl.search}`;
   let upstream: Response;
   try {
@@ -63,7 +65,8 @@ async function relay(request: NextRequest, context: { params: Promise<{ path: st
       body,
       cache: "no-store",
       redirect: "manual",
-      signal: AbortSignal.timeout(120_000),
+      // Large uploads (OCR + embeddings) can take minutes; Railway's edge allows 15.
+      signal: AbortSignal.timeout(isDocumentUpload ? UPLOAD_TIMEOUT_MS : 120_000),
     });
   } catch {
     return commit(error("RKJO API unavailable.", 503));

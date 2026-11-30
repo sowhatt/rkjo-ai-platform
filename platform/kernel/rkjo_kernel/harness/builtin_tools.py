@@ -89,6 +89,7 @@ def search_documents_tool(search_service: Any, *, max_limit: int = 8) -> Functio
                     "chunk_id": item.chunk_id,
                     "score": round(float(item.score), 4),
                     "page_number": (item.metadata or {}).get("page_number"),
+                    "filename": (item.metadata or {}).get("original_filename") or None,
                     "content": item.content,
                 }
                 for index, item in enumerate(response.results, start=1)

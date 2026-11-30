@@ -48,6 +48,9 @@ class LLMMessage:
     tool_calls: tuple[LLMToolCall, ...] = ()
     tool_call_id: str | None = None
     name: str | None = None
+    # Opaque provider payload replayed verbatim on the next turn (e.g. the
+    # Anthropic content blocks, thinking included, of an assistant turn).
+    provider_state: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         normalized_role = self.role.strip().lower()
@@ -81,6 +84,10 @@ class LLMMessage:
 
         object.__setattr__(self, "role", normalized_role)
         object.__setattr__(self, "tool_calls", tuple(self.tool_calls))
+        if self.provider_state is not None:
+            if normalized_role != "assistant":
+                raise ValueError("Only assistant messages may carry provider_state.")
+            object.__setattr__(self, "provider_state", deepcopy(self.provider_state))
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,9 +148,13 @@ class LLMResponse:
     latency_ms: int = 0
     metadata: dict[str, Any] = field(default_factory=dict)
     tool_calls: tuple[LLMToolCall, ...] = ()
+    # See LLMMessage.provider_state: copy it onto the assistant message.
+    provider_state: dict[str, Any] | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "tool_calls", tuple(self.tool_calls))
+        if self.provider_state is not None:
+            object.__setattr__(self, "provider_state", deepcopy(self.provider_state))
         if not self.content.strip() and not self.tool_calls:
             raise ValueError(
                 "LLMResponse content must not be empty."

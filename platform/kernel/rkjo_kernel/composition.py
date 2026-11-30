@@ -1,7 +1,6 @@
 """Shipped API/worker composition. Network providers require explicit selection."""
 import os
 from dataclasses import replace
-from urllib.parse import urlparse
 
 import psycopg
 
@@ -82,22 +81,10 @@ def build_platform_kernel(*, agent_registry=None):
         model = os.environ['RKJO_LLM_MODEL']
         timeout = _positive('RKJO_LLM_TIMEOUT_SECONDS', 60)
         ledger = PostgresLLMLedger(connect)
-        if provider == 'ollama':
-            from rkjo_kernel.llm.ollama_adapter import OllamaLLMAdapter
-            url = os.getenv('RKJO_OLLAMA_BASE_URL', 'http://127.0.0.1:11434')
-            parsed = urlparse(url)
-            # An arbitrary Ollama URL must never masquerade as a local model.
-            if parsed.scheme != 'http' or parsed.hostname not in {'127.0.0.1', 'localhost', '::1'} or parsed.username or parsed.password or parsed.path not in {'', '/'} or parsed.query or parsed.fragment:
-                raise ValueError('Local Ollama requires an explicit loopback HTTP endpoint.')
-            adapter = OllamaLLMAdapter(base_url=url, default_model=model, timeout_seconds=timeout, think=False, require_usage=True)
-        elif provider == 'openai':
-            from rkjo_kernel.llm.openai_adapter import OpenAILLMAdapter
-            adapter = OpenAILLMAdapter(api_key=os.environ['OPENAI_API_KEY'], default_model=model,
-                                       timeout_seconds=timeout, max_retries=0, require_usage=True)
-        else:
-            raise ValueError('RKJO_LLM_PROVIDER must be ollama or openai.')
+        from rkjo_kernel.llm.providers import LOCAL_PROVIDERS, build_llm_adapter
+        adapter = build_llm_adapter(provider, model=model, timeout_seconds=timeout)
         registry = LLMProviderRegistry()
-        registry.register(provider, adapter, is_local=provider == 'ollama')
+        registry.register(provider, adapter, is_local=provider in LOCAL_PROVIDERS)
         raw_gateway = LLMGateway(router=LLMRouter(registry=registry, default_provider=provider), ledger=ledger)
         gateway = ConfiguredLLMGateway(raw_gateway, provider=provider, local_only=mode == 'true',
                                        total=total, output=output, input_limit=input_limit)

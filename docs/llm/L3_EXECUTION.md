@@ -74,7 +74,7 @@ latence et état. La base reste une ressource de service de confiance.
 | Variable | Règle |
 | --- | --- |
 | `RKJO_DATABASE_URL` ou `DATABASE_URL` | DSN explicite pour la composition durable. |
-| `RKJO_LLM_PROVIDER` | Vide : génération indisponible ; `ollama` ou `openai` explicite. |
+| `RKJO_LLM_PROVIDER` | Vide : génération indisponible. Sinon `openai`, `anthropic`, `mistral`, `gemini`, `groq`, `openrouter`, `deepseek`, `compatible` ou `ollama` (voir « Fournisseurs » ci-dessous). |
 | `RKJO_LLM_MODEL` | Obligatoire lorsque le fournisseur est choisi. |
 | `RKJO_LLM_LOCAL_ONLY` | `true` par défaut ; `false` explicite pour autoriser l'externe, sous réserve de la politique du contexte. |
 | `RKJO_LLM_TIMEOUT_SECONDS` | Entier positif, 60 par défaut. |
@@ -83,6 +83,10 @@ latence et état. La base reste une ressource de service de confiance.
 | `RKJO_LLM_MAX_TOTAL_TOKENS` | Budget cumulatif par tenant/mission, 65536 par défaut. |
 | `RKJO_OLLAMA_BASE_URL` | HTTP loopback, défaut `http://127.0.0.1:11434`. |
 | `OPENAI_API_KEY` | Seulement si OpenAI est explicitement sélectionné ; aucune valeur de recette dans le runtime. |
+| `ANTHROPIC_API_KEY`, `MISTRAL_API_KEY`, `GEMINI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `DEEPSEEK_API_KEY` | Clé du fournisseur choisi. |
+| `RKJO_LLM_API_KEY` | Remplace la variable de clé propre au fournisseur (et sert de clé pour `compatible`). |
+| `RKJO_LLM_BASE_URL` | Obligatoire pour `compatible` ; remplace l'URL d'un preset. HTTPS obligatoire, HTTP seulement pour loopback ou `*.internal`. |
+| `RKJO_LLM_EFFORT` | Anthropic seulement : `low`, `medium`, `high`, `xhigh` ou `max`. |
 | Variables embedding/retrieval/reranking existantes | Conservées ; recette déterministe 16 dimensions, hybride, reranker lexical, minimum_results=0. |
 
 Le Compose transmet les mêmes paramètres à API/worker, sans activer de fournisseur
@@ -146,3 +150,29 @@ configuration expurgée, corpus, résultats et chronologie des processus dans le
 preuves privées ; publier seulement un résumé relu et les réponses neutres.
 Aucun log brut ni archive de base n'est publié. Qualification de production,
 GraphRAG, nouveaux modèles, tuteur métier et lots suivants sont hors périmètre.
+
+
+## Fournisseurs
+
+| `RKJO_LLM_PROVIDER` | API | Clé | Exemple de `RKJO_LLM_MODEL` |
+| --- | --- | --- | --- |
+| `openai` | Responses | `OPENAI_API_KEY` | `gpt-5-mini` |
+| `anthropic` | Messages (SDK officiel) | `ANTHROPIC_API_KEY` | `claude-opus-5-5`, `claude-sonnet-5-5`, `claude-haiku-5-5` |
+| `mistral` | Chat Completions, `https://api.mistral.ai/v1` | `MISTRAL_API_KEY` | `mistral-small-latest` |
+| `gemini` | Chat Completions (compatibilité OpenAI de Google) | `GEMINI_API_KEY` | `gemini-2.5-flash` |
+| `groq` | Chat Completions, `https://api.groq.com/openai/v1` | `GROQ_API_KEY` | `llama-3.3-70b-versatile` |
+| `openrouter` | Chat Completions, `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` | `anthropic/claude-sonnet-5.5` |
+| `deepseek` | Chat Completions, `https://api.deepseek.com/v1` | `DEEPSEEK_API_KEY` | `deepseek-chat` |
+| `compatible` | Chat Completions, `RKJO_LLM_BASE_URL` | `RKJO_LLM_API_KEY` (facultative) | selon le serveur (vLLM, Together…) |
+| `ollama` | Ollama local, loopback uniquement | aucune | `qwen3:8b` |
+
+Tous passent par la même passerelle : budgets, politiques, réservation et
+reçus du journal s'appliquent à l'identique ; le nom du fournisseur (par ex.
+`mistral`) est celui inscrit dans le journal et contrôlé par
+`allowed_providers`. Un fournisseur distant exige `RKJO_LLM_LOCAL_ONLY=false`.
+
+Anthropic : les tours assistant sont rejoués avec leurs blocs bruts (réflexion
+comprise) via `provider_state`, ce que l'API exige dans une boucle d'outils.
+La réflexion consomme des jetons de sortie : prévoir
+`RKJO_LLM_MAX_OUTPUT_TOKENS` d'au moins 4096 et régler `RKJO_LLM_EFFORT`
+(`low` pour des réponses RAG rapides).

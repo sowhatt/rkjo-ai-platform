@@ -159,6 +159,8 @@ class RAGAnsweringService:
                     and result.metadata.get('page_number') > 0
                     else None
                 ),
+                filename=source_filename(result.metadata),
+                excerpt=source_excerpt(result.content),
             )
             for index, result in enumerate(
                 context.results,
@@ -225,3 +227,20 @@ class RAGAnsweringService:
             ),
             top_score=top_score,
         )
+
+
+SOURCE_EXCERPT_CHARACTERS = 280
+
+
+def source_filename(metadata: dict | None) -> str | None:
+    name = (metadata or {}).get("original_filename")
+    return str(name) if isinstance(name, str) and name.strip() else None
+
+
+def source_excerpt(content: str | None) -> str | None:
+    text = " ".join((content or "").split())
+    if not text:
+        return None
+    if len(text) <= SOURCE_EXCERPT_CHARACTERS:
+        return text
+    return text[:SOURCE_EXCERPT_CHARACTERS].rsplit(" ", 1)[0] + " …"

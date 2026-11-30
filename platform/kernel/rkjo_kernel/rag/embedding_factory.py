@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 
 from rkjo_kernel.rag.embedding import (
     DeterministicEmbeddingProvider,
@@ -147,3 +148,20 @@ def build_embedding_provider() -> EmbeddingProvider:
         "Unsupported RKJO_EMBEDDING_PROVIDER: "
         f"{provider}"
     )
+
+
+_TABLE_PREFIX = re.compile(r"^[a-z][a-z0-9_]{0,30}$")
+
+
+def rag_table(name: str) -> str:
+    """Name of a RAG table, under ``RKJO_RAG_TABLE_PREFIX`` (default ``rag``).
+
+    Vectors live in ``vector(N)`` columns, so moving to another embedding
+    model or dimension needs fresh tables. A new prefix gives a clean set
+    beside the old one, which stays untouched.
+    """
+
+    prefix = (os.getenv("RKJO_RAG_TABLE_PREFIX") or "rag").strip().lower()
+    if not _TABLE_PREFIX.match(prefix):
+        raise RuntimeError("RKJO_RAG_TABLE_PREFIX must be lowercase letters, digits or underscores.")
+    return f"{prefix}_{name}"
