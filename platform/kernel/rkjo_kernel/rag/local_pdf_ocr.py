@@ -6,6 +6,7 @@ no remote OCR API and no PDF/image bytes in exception messages.
 from __future__ import annotations
 
 import shutil
+import os
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -23,7 +24,7 @@ class LocalTesseractPDFOCR:
 
     def __init__(
         self, *, language: str = "fra+eng", timeout_seconds: int = 30,
-        max_pdf_bytes: int = 20 * 1024 * 1024,
+        max_pdf_bytes: int = 25 * 1024 * 1024,
         max_output_chars: int = 100_000,
         max_image_bytes: int = 20 * 1024 * 1024,
         max_dimension: int = 1800,
@@ -120,4 +121,6 @@ class LocalTesseractPDFOCR:
             args, check=True, stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
             timeout=self.timeout_seconds,
+            # Pages are OCRed in parallel; one thread each avoids oversubscribing.
+            env={**os.environ, "OMP_THREAD_LIMIT": "1"},
         )

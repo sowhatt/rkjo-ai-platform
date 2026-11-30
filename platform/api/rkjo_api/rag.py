@@ -66,8 +66,9 @@ router = APIRouter(
 )
 
 
+# Matches the console's relay limit, so a file it accepts is never refused here.
 MAX_UPLOAD_BYTES = (
-    10 * 1024 * 1024
+    25 * 1024 * 1024
 )
 
 SUPPORTED_SUFFIXES = {

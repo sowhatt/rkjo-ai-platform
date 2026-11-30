@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import logging
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from time import perf_counter
 from uuid import uuid4
 
 from rkjo_kernel.rag.deduplication import DocumentHashRegistry
@@ -17,6 +20,13 @@ from rkjo_kernel.rag.privacy import (
     NoOpDocumentSanitizer,
 )
 from rkjo_kernel.rag.retriever import Retriever
+
+
+
+def _logger() -> logging.Logger:
+    from rkjo_kernel.logging.logger import get_logger
+
+    return get_logger("rkjo.rag.ingestion")
 
 
 class DocumentIngestionPipeline:
@@ -46,7 +56,9 @@ class DocumentIngestionPipeline:
     ) -> PreparedIngestion:
         """Prepare sanitized chunks and embeddings without DB writes."""
 
+        started = perf_counter()
         loaded = self.loader.load(path)
+        loaded_at = perf_counter()
 
         sanitized = self.sanitizer.sanitize(
             loaded.content
@@ -94,6 +106,7 @@ class DocumentIngestionPipeline:
         chunks = self.retriever.chunker.split(
             document
         )
+        chunked_at = perf_counter()
 
         # Every embedding is computed BEFORE any persistent
         # modification is allowed to happen. Providers that support it
@@ -102,6 +115,13 @@ class DocumentIngestionPipeline:
         embeddings = _embed_all(
             self.retriever.embedding_provider,
             [chunk.content for chunk in chunks],
+        )
+
+        _logger().info(
+            "ingestion.prepared chars=%d pages=%s ocr_pages=%d chunks=%d load_ms=%d sanitize_chunk_ms=%d embed_ms=%d",
+            len(sanitized.content), loaded.metadata.get("page_count"), len(loaded.metadata.get("ocr_pages") or ()),
+            len(chunks), (loaded_at - started) * 1000, (chunked_at - loaded_at) * 1000,
+            (perf_counter() - chunked_at) * 1000,
         )
 
         prepared_chunks = [
@@ -171,17 +191,23 @@ class DocumentIngestionPipeline:
 
 
 EMBEDDING_BATCH_SIZE = 96
+EMBEDDING_CONCURRENCY = 4
 
 
 def _embed_all(provider, texts: list[str]) -> list[list[float]]:
     embed_batch = getattr(provider, "embed_batch", None)
     if not callable(embed_batch):
         return [provider.embed(text) for text in texts]
-    vectors: list[list[float]] = []
-    for start in range(0, len(texts), EMBEDDING_BATCH_SIZE):
-        batch = texts[start:start + EMBEDDING_BATCH_SIZE]
+    batches = [texts[start:start + EMBEDDING_BATCH_SIZE] for start in range(0, len(texts), EMBEDDING_BATCH_SIZE)]
+
+    def run(batch: list[str]) -> list[list[float]]:
         result = embed_batch(batch)
         if len(result) != len(batch):
             raise RuntimeError("Embedding provider returned an unexpected number of vectors.")
-        vectors.extend(result)
-    return vectors
+        return result
+
+    # Batches are network-bound: a few in flight at once, results kept in order.
+    if len(batches) == 1:
+        return run(batches[0])
+    with ThreadPoolExecutor(max_workers=min(EMBEDDING_CONCURRENCY, len(batches))) as pool:
+        return [vector for result in pool.map(run, batches) for vector in result]
