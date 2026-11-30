@@ -1,26 +1,37 @@
-import shutil
 import subprocess
 from pathlib import Path
 
-import pytest
 
 from rkjo_kernel.rag import loaders
 from rkjo_kernel.rag.ingestion import _embed_all
 
 
 def _make_pdf(path: Path, pages: list[str]) -> None:
-    pytest.importorskip("reportlab")
-    from reportlab.pdfgen import canvas
+    """Write a minimal text PDF (one Helvetica line per page, none if empty)."""
 
-    c = canvas.Canvas(str(path))
+    objects = ["<< /Type /Catalog /Pages 2 0 R >>", None,
+               "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"]
+    kids = []
     for text in pages:
-        if text:
-            c.drawString(72, 720, text)
-        c.showPage()
-    c.save()
+        stream = f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET" if text else ""
+        objects.append(f"<< /Length {len(stream)} >>\nstream\n{stream}\nendstream")
+        content_ref = len(objects)
+        objects.append(f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+                       f"/Resources << /Font << /F1 3 0 R >> >> /Contents {content_ref} 0 R >>")
+        kids.append(f"{len(objects)} 0 R")
+    objects[1] = f"<< /Type /Pages /Kids [{' '.join(kids)}] /Count {len(kids)} >>"
+    out = b"%PDF-1.4\n"
+    offsets = []
+    for number, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{number} 0 obj\n{body}\nendobj\n".encode("latin-1")
+    xref = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode()
+    out += b"".join(f"{offset:010d} 00000 n \n".encode() for offset in offsets)
+    out += f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    path.write_bytes(out)
 
 
-@pytest.mark.skipif(shutil.which("pdftotext") is None, reason="poppler not installed")
 def test_pdftotext_splits_pages_and_keeps_empty_ones(tmp_path):
     pdf = tmp_path / "doc.pdf"
     _make_pdf(pdf, ["Article 544 La propriete est le droit de jouir", "", "Article 545 Nul ne peut etre contraint"])
