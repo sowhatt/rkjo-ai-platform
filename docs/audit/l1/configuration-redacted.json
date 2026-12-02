@@ -1,0 +1,13 @@
+{
+  "RKJO_WORKFLOW_RESULT_SECRET": "<test-secret-redacted>",
+  "RKJO_JWT_SECRET": "<test-secret-redacted>",
+  "RKJO_API_KEY": "<test-secret-redacted>",
+  "RKJO_API_TENANT_ID": "tenant-a",
+  "RKJO_WORKER_LEASE_SECONDS": "3",
+  "RKJO_OUTBOX_POLL_INTERVAL_SECONDS": "0.05",
+  "RKJO_L1_EVIDENCE": "/private/tmp/rkjo-l1-20261114/.test-results/l1",
+  "project": "rkjo-l1-20261114",
+  "postgres_version": "PostgreSQL 16.15 (Debian 16.15-1.pgdg12+2) on aarch64-unknown-linux-gnu, compiled by gcc (Debian 12.2.0-14+deb12u1) 12.2.0, 64-bit",
+  "postgres_database": "l1_test",
+  "network": "dedicated containers; dynamic localhost ports; no production DSN"
+}

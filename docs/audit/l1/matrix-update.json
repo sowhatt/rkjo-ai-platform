@@ -1,0 +1,13 @@
+{
+  "closed_ids": [
+    "AGT-03",
+    "MIS-02",
+    "SEC-03",
+    "WF-04",
+    "WF-07"
+  ],
+  "unchanged_rows": 76,
+  "before_sha256": "c8deb11fd1ccae4d58f8af2b4b1e396127cb9d3b283214828d56a58cbcfd379d",
+  "after_sha256": "ef4d7ccde319932f7ef43b2bccab51b889e5c6939024ae55c09a5a293b843a5c",
+  "candidate_scope": "five rows closed only on local candidate; remote consolidation unchanged"
+}

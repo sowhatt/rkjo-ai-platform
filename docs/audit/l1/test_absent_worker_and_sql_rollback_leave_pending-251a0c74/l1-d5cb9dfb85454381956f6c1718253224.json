@@ -1,0 +1,142 @@
+{
+  "error": null,
+  "status": "completed",
+  "context": {
+    "outputs": {
+      "first": {
+        "payload": {
+          "outputs": {},
+          "variables": {},
+          "input_data": {
+            "text": "neutral reusable workflow"
+          }
+        },
+        "message_id": "66c3f7b8-37d6-4741-9f37-ac069cea8447",
+        "processed_by": "rkjo.platform.worker"
+      },
+      "second": {
+        "payload": {
+          "outputs": {
+            "first": {
+              "payload": {
+                "outputs": {},
+                "variables": {},
+                "input_data": {
+                  "text": "neutral reusable workflow"
+                }
+              },
+              "message_id": "66c3f7b8-37d6-4741-9f37-ac069cea8447",
+              "processed_by": "rkjo.platform.worker"
+            }
+          },
+          "variables": {},
+          "input_data": {
+            "text": "neutral reusable workflow"
+          }
+        },
+        "message_id": "c6371d6a-48ca-46be-b738-5ad46c60124e",
+        "processed_by": "rkjo.platform.worker"
+      }
+    },
+    "metadata": {
+      "user_id": "alice",
+      "trace_id": "187492dd-37d2-4846-9e03-73cd6d858c9f",
+      "tenant_id": "tenant-a",
+      "mission_id": "247721f2-8d92-4690-b162-f89f552966f7",
+      "request_id": "e4b5501e-bfeb-4e25-8a60-b69c5f7a8436",
+      "policy_context": {
+        "api_role": "operator"
+      }
+    },
+    "variables": {},
+    "input_data": {
+      "text": "neutral reusable workflow"
+    }
+  },
+  "metadata": {
+    "user_id": "alice",
+    "trace_id": "187492dd-37d2-4846-9e03-73cd6d858c9f",
+    "tenant_id": "tenant-a",
+    "mission_id": "247721f2-8d92-4690-b162-f89f552966f7",
+    "request_id": "e4b5501e-bfeb-4e25-8a60-b69c5f7a8436",
+    "policy_context": {
+      "api_role": "operator"
+    }
+  },
+  "created_at": "2026-11-14T00:27:22.516662+00:00",
+  "definition": {
+    "name": "L1 neutral",
+    "steps": [
+      {
+        "name": "First",
+        "error": null,
+        "output": {
+          "payload": {
+            "outputs": {},
+            "variables": {},
+            "input_data": {
+              "text": "neutral reusable workflow"
+            }
+          },
+          "message_id": "66c3f7b8-37d6-4741-9f37-ac069cea8447",
+          "processed_by": "rkjo.platform.worker"
+        },
+        "status": "completed",
+        "step_id": "first",
+        "metadata": {},
+        "position": 0,
+        "agent_name": null,
+        "started_at": "2026-11-14T00:27:22.868123+00:00",
+        "description": null,
+        "completed_at": "2026-11-14T00:27:23.050579+00:00",
+        "input_mapping": {},
+        "capability_name": "platform_task"
+      },
+      {
+        "name": "Second",
+        "error": null,
+        "output": {
+          "payload": {
+            "outputs": {
+              "first": {
+                "payload": {
+                  "outputs": {},
+                  "variables": {},
+                  "input_data": {
+                    "text": "neutral reusable workflow"
+                  }
+                },
+                "message_id": "66c3f7b8-37d6-4741-9f37-ac069cea8447",
+                "processed_by": "rkjo.platform.worker"
+              }
+            },
+            "variables": {},
+            "input_data": {
+              "text": "neutral reusable workflow"
+            }
+          },
+          "message_id": "c6371d6a-48ca-46be-b738-5ad46c60124e",
+          "processed_by": "rkjo.platform.worker"
+        },
+        "status": "completed",
+        "step_id": "second",
+        "metadata": {},
+        "position": 1,
+        "agent_name": "rkjo.platform.worker",
+        "started_at": "2026-11-14T00:27:23.051265+00:00",
+        "description": null,
+        "completed_at": "2026-11-14T00:27:23.140346+00:00",
+        "input_mapping": {},
+        "capability_name": null
+      }
+    ],
+    "version": "1.0.0",
+    "metadata": {},
+    "description": null,
+    "workflow_id": "l1-neutral"
+  },
+  "started_at": "2026-11-14T00:27:22.867605+00:00",
+  "completed_at": "2026-11-14T00:27:23.140767+00:00",
+  "execution_id": "l1-d5cb9dfb85454381956f6c1718253224",
+  "current_step_id": null
+}

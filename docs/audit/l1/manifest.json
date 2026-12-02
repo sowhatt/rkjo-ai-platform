@@ -1,0 +1,93 @@
+{
+  "base_sha": "377e0d02221927ac14ebfad48e85a8a873d17210",
+  "candidate_sha": "2820c5a4a7071a6c348602f3f149aa09bbc7cd0a",
+  "branch": "feat/socle-l1-closure-20261114",
+  "isolated_copy": "/tmp/rkjo-l1-20261114",
+  "files_sha256": {
+    "compose.l1.yml": "c451c8edbd5611191eb45d001138a0af09e524c6b20ce0d54935e32151ccfac2",
+    "docs/workflow/L1_EXECUTION.md": "82dccdd6e00bbe46ebfed5e358f1f934c4865cbfe7ec8d76b20fa849db99c031",
+    "platform/kernel/rkjo_kernel/registry/postgres_registry.py": "cdcc39abeb6cd6ddafa286d3a078b00a9547641c4a014f93a4cf9fdf17d35f37",
+    "platform/kernel/rkjo_kernel/workflow/security_authorization.py": "26a1cde0cdbc89d5ef7b539318503cc832d3434e92e95d8f71a7603497ad1170",
+    "scripts/l1_test.py": "4bc43f3979d7b716ad934f04dc8c8afa8e2b90d69d17e03962047a58d626dcfa",
+    "tests/kernel/test_postgres_agent_registry_rolling_deploy.py": "9c6e1766175bba30ace384b0a22f9c8d153c627c4f988f09e3c8209c9d4e7bba",
+    "tests/l1/process_fault.py": "5d88733cdee645eb240b13758d9fd4bae01aacf9ba3cdec2a6bebb8a374e8142",
+    "tests/l1/test_acceptance.py": "d798ba06a6b9bf23ccc28827356d43c9d80e14409938087b60ee49e7173adb07",
+    "tests/l1/test_security_contracts.py": "8a814939b72d005aac19a79af06a985a20accffb90aea57b52cbc3e50d4e65e3",
+    "docker-compose.yml": "4919640ffc96b15fa1891fcbf38fa2c804a4e3fd4baa6a9c8cf5df3ceaa91e4a",
+    "platform/api/rkjo_api/dependencies.py": "b55d1b3ccc3a66c7ef7386d2392a90dac10359529511f8e911d89d689d596823",
+    "platform/api/rkjo_api/main.py": "0683afc83d81292b07552c93a23e4b51cfd3add479bd0f033c06143d6facd32f",
+    "platform/api/rkjo_api/workflow_security.py": "43dfa526f377eae17ab696f616d324a82af2c563f26a01c545c7dc77500890ec",
+    "platform/kernel/rkjo_kernel/events/rabbitmq_event_bus.py": "9669e2cab38486870d7a1e13947c434c223a0efa97e5d9e2ec52efc45004b3ba",
+    "platform/kernel/rkjo_kernel/registry/registry.py": "b99a65ef7eb319e37d733f19649e95ec0a743001d7a46f24fe79c2e6f7633aeb",
+    "platform/kernel/rkjo_kernel/runtime/agent_runtime.py": "57fe94e02478cfa89b0c69cee8188365b9000d0ea35d668765d7affd8fec1b0f",
+    "platform/kernel/rkjo_kernel/runtime/result_publisher.py": "4d3b61cc9d65384eadf4ecf4967eca50c429b5aa32ca7ad33452a49094f314f3",
+    "platform/kernel/rkjo_kernel/services/registry_service.py": "6e824d8b37bf09a216f96fd1552aa6d6fef576610e29eb7a6c18816bf061aef3",
+    "platform/kernel/rkjo_kernel/workflow/async_dispatch.py": "4ff487abdd58d4b469506ad4e20b969891af394a9470e4ce81a2f8c85bc8f4a3",
+    "platform/kernel/rkjo_kernel/workflow/capability_tool_execution_adapter.py": "c3bdc080d41dacb420bf4d222958eaa44a723833448a18b8ed466a280b53a590",
+    "platform/kernel/rkjo_kernel/workflow/in_memory_unit_of_work.py": "5e2c70cd56c8a84310c23163aef2e4029a0c28c319564eb835e7d01917949642",
+    "platform/kernel/rkjo_kernel/workflow/outbox.py": "c8a27e1a0d30e6dce864c8e436045b6c7fcae6e29b831d119ff0781cd18c96eb",
+    "platform/kernel/rkjo_kernel/workflow/postgres_unit_of_work.py": "4fae0c77df030de0a69d0391e1ac2d23ff643925f7a01079c88a43abc6c80eac",
+    "platform/kernel/rkjo_kernel/workflow/transactional_result_handler.py": "21dfb10e92788ea39f78392e26061fc4b67aeb787a2349e8bee7c2f4d76e04a3",
+    "platform/worker/rkjo_worker/main.py": "3a1e545c4b68c70f3612f27540efe0b6a83f78ee34baba3f90001d820c950dc4",
+    "platform/worker/rkjo_worker/workflow_result_consumer.py": "b82b3feff2cdbef254c4e4dd25554e07129cc27c7797554dc7fe4f0027aee20d",
+    "tests/api/test_create_execution.py": "1f6a7b818872502ba19b4bbd121101a667b214ec820b063203df46285ee02058",
+    "tests/api/test_start_execution.py": "9bfc18e7d53498a56116ff26bea3918d85413408b8b8d8ca0c499aeb0fc05dfb",
+    "tests/api/test_workflow_tenant_authorization.py": "25c5a3ae0fbc1ede09a36887829eb5dfd1ef2996e1cb386a9bb43e453266fdf5",
+    "tests/worker/test_worker_bootstrap.py": "2307647b4ffa8b92986bf55e8691dab21a9089e32e6311c9a8a126c8a97abf32",
+    "tests/worker/test_workflow_result_consumer.py": "dbbe1d63d7520fc7433d751252617c85bb055cf102ca63ca2db0b3b6ed8f8b4c"
+  },
+  "full_suite": {
+    "name": "pytest",
+    "errors": "0",
+    "failures": "0",
+    "skipped": "0",
+    "tests": "1378",
+    "time": "45.446",
+    "timestamp": "2026-11-14T01:26:54.832825+01:00",
+    "hostname": "macbook-pro-de-rkjo.home"
+  },
+  "l1_tests": [
+    {
+      "classname": "tests.l1.test_acceptance",
+      "name": "test_two_steps_restart_and_insert_only",
+      "time": "3.379"
+    },
+    {
+      "classname": "tests.l1.test_acceptance",
+      "name": "test_concurrent_start_crash_before_publish",
+      "time": "2.254"
+    },
+    {
+      "classname": "tests.l1.test_acceptance",
+      "name": "test_absent_worker_and_sql_rollback_leave_pending",
+      "time": "5.530"
+    },
+    {
+      "classname": "tests.l1.test_acceptance",
+      "name": "test_http_authority_refusals",
+      "time": "1.311"
+    },
+    {
+      "classname": "tests.l1.test_acceptance",
+      "name": "test_forged_requests_results_then_legitimate_retry",
+      "time": "2.938"
+    },
+    {
+      "classname": "tests.l1.test_acceptance",
+      "name": "test_commit_before_ack_redelivery_and_duplicate_result",
+      "time": "1.980"
+    },
+    {
+      "classname": "tests.l1.test_acceptance",
+      "name": "test_legitimate_broker_retry_after_result_transaction_failure",
+      "time": "2.056"
+    },
+    {
+      "classname": "tests.l1.test_security_contracts",
+      "name": "test_tool_boundary_preserves_server_identity_over_step_metadata",
+      "time": "0.001"
+    }
+  ],
+  "proof_origin": "Final full suite on same source bytes, committed locally afterward; no push/merge/deploy",
+  "patch_sha256": "ab61bbed43c981819b6352de65a747e87ccce0c6589a3107f2e6f3bbde105d6f"
+}

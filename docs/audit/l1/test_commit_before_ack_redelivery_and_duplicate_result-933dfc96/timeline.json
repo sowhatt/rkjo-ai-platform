@@ -1,0 +1,119 @@
+[
+  {
+    "start": "api",
+    "pid": 73953,
+    "command": [
+      "/Users/rkjo/Projects/rkjo-ai-platform/.venv/bin/python",
+      "-m",
+      "uvicorn",
+      "rkjo_api.main:app",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "58421"
+    ]
+  },
+  {
+    "start": "worker",
+    "pid": 73954,
+    "command": [
+      "/Users/rkjo/Projects/rkjo-ai-platform/.venv/bin/python",
+      "-m",
+      "rkjo_worker.main"
+    ]
+  },
+  {
+    "start": "results",
+    "pid": 73955,
+    "command": [
+      "/Users/rkjo/Projects/rkjo-ai-platform/.venv/bin/python",
+      "/private/tmp/rkjo-l1-20261114/tests/l1/process_fault.py"
+    ]
+  },
+  {
+    "start": "outbox",
+    "pid": 73956,
+    "command": [
+      "/Users/rkjo/Projects/rkjo-ai-platform/.venv/bin/python",
+      "-m",
+      "rkjo_worker.outbox_worker"
+    ]
+  },
+  {
+    "http": "POST",
+    "path": "/workflows/executions",
+    "identity": "a",
+    "status": 201,
+    "body": {
+      "execution_id": "l1-5758bf86f18a4b4d82405f66593285dd",
+      "workflow_id": "l1-neutral",
+      "status": "pending",
+      "current_step_id": null,
+      "error": null,
+      "progress": 0.0
+    }
+  },
+  {
+    "http": "POST",
+    "path": "/workflows/executions/l1-5758bf86f18a4b4d82405f66593285dd/start",
+    "identity": "a",
+    "status": 202,
+    "body": {
+      "execution_id": "l1-5758bf86f18a4b4d82405f66593285dd",
+      "workflow_id": "l1-neutral",
+      "status": "running",
+      "step_id": "first",
+      "queue_name": "rkjo.platform.worker",
+      "message_id": "1e03c067-d194-4504-9737-78a670b1aaef",
+      "correlation_id": "b5314f79-935c-43c4-be03-34e0fedc6aaa"
+    }
+  },
+  {
+    "stop": "results",
+    "pid": 73955,
+    "exit": -9
+  },
+  {
+    "start": "results",
+    "pid": 73957,
+    "command": [
+      "/Users/rkjo/Projects/rkjo-ai-platform/.venv/bin/python",
+      "-m",
+      "rkjo_worker.workflow_result_consumer"
+    ]
+  },
+  {
+    "http": "GET",
+    "path": "/workflows/executions/l1-5758bf86f18a4b4d82405f66593285dd",
+    "identity": "a",
+    "status": 200,
+    "body": {
+      "execution_id": "l1-5758bf86f18a4b4d82405f66593285dd",
+      "workflow_id": "l1-neutral",
+      "status": "completed",
+      "current_step_id": null,
+      "error": null,
+      "progress": 1.0
+    }
+  },
+  {
+    "stop": "api",
+    "pid": 73953,
+    "exit": -15
+  },
+  {
+    "stop": "worker",
+    "pid": 73954,
+    "exit": 0
+  },
+  {
+    "stop": "outbox",
+    "pid": 73956,
+    "exit": 0
+  },
+  {
+    "stop": "results",
+    "pid": 73957,
+    "exit": 0
+  }
+]

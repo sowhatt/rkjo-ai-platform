@@ -1,12 +1,16 @@
-"""Synchronous MCP stdio transport using Python's standard library."""
+"""MCP stdio transport backed by the official MCP client session."""
 
 from __future__ import annotations
 
-import json
 import os
-import subprocess
-from itertools import count
-from typing import Any, Mapping
+from typing import Any
+
+import anyio
+from mcp import ClientSession
+from mcp.client.stdio import (
+    StdioServerParameters,
+    stdio_client,
+)
 
 from rkjo_kernel.tools.mcp.transport import (
     MCPTransport,
@@ -16,11 +20,20 @@ from rkjo_kernel.tools.mcp.transport import (
 
 
 class StdioMCPTransport(MCPTransport):
-    """Execute MCP JSON-RPC requests against a stdio subprocess.
+    """Synchronous RKJO boundary over a protocol-compliant MCP stdio session.
 
-    V1 intentionally uses one subprocess per request. This keeps the kernel
-    stateless and deterministic; a persistent session transport can be added
-    later behind the same MCPTransport contract.
+    Each RKJO request owns a short-lived MCP session:
+
+        start server
+        -> initialize
+        -> execute request
+        -> close session
+
+    This preserves the synchronous MCPTransport contract while ensuring that
+    real MCP servers receive the required initialization handshake.
+
+    A persistent MCP session manager can be introduced separately without
+    changing callers of MCPTransport.
     """
 
     def __init__(
@@ -28,12 +41,13 @@ class StdioMCPTransport(MCPTransport):
         *,
         command: str,
         args: list[str] | None = None,
-        env: Mapping[str, str] | None = None,
+        env: dict[str, str] | None = None,
         cwd: str | None = None,
         client_name: str = "rkjo-ai-platform",
         client_version: str = "1.0.0",
     ) -> None:
         normalized_command = command.strip()
+
         if not normalized_command:
             raise ValueError("MCP stdio command cannot be empty.")
 
@@ -41,9 +55,8 @@ class StdioMCPTransport(MCPTransport):
         self.args = list(args or [])
         self.env = dict(env or {})
         self.cwd = cwd
-        self.client_name = client_name.strip() or "rkjo-ai-platform"
-        self.client_version = client_version.strip() or "1.0.0"
-        self._request_ids = count(1)
+        self.client_name = client_name
+        self.client_version = client_version
 
     def request(
         self,
@@ -53,85 +66,95 @@ class StdioMCPTransport(MCPTransport):
         headers: dict[str, str],
         timeout_ms: int,
     ) -> Any:
-        if timeout_ms <= 0:
-            raise ValueError("MCP timeout_ms must be greater than zero.")
-
         normalized_method = method.strip()
+
         if not normalized_method:
             raise ValueError("MCP method cannot be empty.")
 
-        request_params = dict(params)
-        meta = request_params.get("_meta")
-        request_meta = dict(meta) if isinstance(meta, dict) else {}
-        request_meta.setdefault(
-            "io.modelcontextprotocol/clientInfo",
-            {
-                "name": self.client_name,
-                "version": self.client_version,
-            },
-        )
-        request_params["_meta"] = request_meta
+        if timeout_ms <= 0:
+            raise ValueError("MCP timeout_ms must be greater than zero.")
 
-        envelope = {
-            "jsonrpc": "2.0",
-            "id": next(self._request_ids),
-            "method": normalized_method,
-            "params": request_params,
-        }
-
-        process_env = os.environ.copy()
-        process_env.update(self.env)
+        # stdio has no HTTP header channel. Authentication/tenant isolation
+        # remains enforced by RKJO before this transport boundary.
+        _ = headers
 
         try:
-            completed = subprocess.run(
-                [self.command, *self.args],
-                input=json.dumps(envelope) + "\n",
-                capture_output=True,
-                text=True,
-                cwd=self.cwd,
-                env=process_env,
-                timeout=timeout_ms / 1000,
-                check=False,
-            )
-        except subprocess.TimeoutExpired as exc:
+            with anyio.fail_after(timeout_ms / 1000):
+                return anyio.run(
+                    self._request_async,
+                    normalized_method,
+                    dict(params),
+                )
+        except TimeoutError as exc:
             raise MCPTransportTimeoutError(
                 f"MCP stdio request timed out after {timeout_ms} ms."
             ) from exc
-        except OSError as exc:
-            raise MCPTransportError("MCP stdio process could not be started.") from exc
-
-        if completed.returncode != 0:
+        except MCPTransportError:
+            raise
+        except Exception as exc:
             raise MCPTransportError(
-                f"MCP stdio process exited with code {completed.returncode}."
-            )
+                "MCP stdio request failed."
+            ) from exc
 
-        response_line = self._last_json_line(completed.stdout)
-        if response_line is None:
-            raise MCPTransportError("MCP stdio process returned no JSON response.")
+    async def _request_async(
+        self,
+        method: str,
+        params: dict[str, Any],
+    ) -> Any:
+        process_env = os.environ.copy()
+        process_env.update(self.env)
 
-        try:
-            response = json.loads(response_line)
-        except json.JSONDecodeError as exc:
-            raise MCPTransportError("MCP stdio response is not valid JSON.") from exc
+        server = StdioServerParameters(
+            command=self.command,
+            args=self.args,
+            env=process_env,
+            cwd=self.cwd,
+        )
 
-        if not isinstance(response, dict):
-            raise MCPTransportError("MCP stdio response must be a JSON object.")
+        async with stdio_client(server) as (
+            read_stream,
+            write_stream,
+        ):
+            async with ClientSession(
+                read_stream,
+                write_stream,
+            ) as session:
+                await session.initialize()
 
-        if "error" in response:
-            error = response["error"]
-            code = error.get("code") if isinstance(error, dict) else None
-            message = error.get("message") if isinstance(error, dict) else None
-            detail = message or "remote MCP error"
-            if code is not None:
-                detail = f"{code}: {detail}"
-            raise MCPTransportError(f"MCP server returned {detail}.")
+                if method == "tools/list":
+                    result = await session.list_tools()
+                    return result.model_dump(
+                        by_alias=True,
+                        exclude_none=True,
+                    )
 
-        if "result" not in response:
-            raise MCPTransportError("MCP stdio response has no result field.")
+                if method == "tools/call":
+                    tool_name = params.get("name")
+                    arguments = params.get("arguments")
 
-        return response["result"]
+                    if not isinstance(tool_name, str) or not tool_name.strip():
+                        raise MCPTransportError(
+                            "MCP tools/call requires a tool name."
+                        )
 
-    @staticmethod
-    def _last_json_line(stdout: str) -> str | None:
-        lines = [line.strip() for line in stdout.splitlines() if line.strip()]
-        return lines[-1] if lines else None
+                    if arguments is not None and not isinstance(
+                        arguments,
+                        dict,
+                    ):
+                        raise MCPTransportError(
+                            "MCP tools/call arguments must be an object."
+                        )
+
+                    result = await session.call_tool(
+                        tool_name,
+                        arguments or {},
+                    )
+
+                    return result.model_dump(
+                        by_alias=True,
+                        exclude_none=True,
+                    )
+
+                raise MCPTransportError(
+                    f"Unsupported MCP stdio method: {method}."
+                )

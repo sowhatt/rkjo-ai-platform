@@ -1,0 +1,234 @@
+[
+  {
+    "execution_id": "l1-624f0b5269f849ecbfd7bcbd1451a9b9",
+    "persisted_execution": {
+      "error": null,
+      "status": "completed",
+      "context": {
+        "outputs": {
+          "first": {
+            "payload": {
+              "outputs": {},
+              "variables": {},
+              "input_data": {
+                "text": "neutral reusable workflow"
+              }
+            },
+            "message_id": "55e20973-c418-46aa-84f5-61f849614a17",
+            "processed_by": "rkjo.platform.worker"
+          },
+          "second": {
+            "payload": {
+              "outputs": {
+                "first": {
+                  "payload": {
+                    "outputs": {},
+                    "variables": {},
+                    "input_data": {
+                      "text": "neutral reusable workflow"
+                    }
+                  },
+                  "message_id": "55e20973-c418-46aa-84f5-61f849614a17",
+                  "processed_by": "rkjo.platform.worker"
+                }
+              },
+              "variables": {},
+              "input_data": {
+                "text": "neutral reusable workflow"
+              }
+            },
+            "message_id": "6210e4f3-0952-4d2e-a47b-22acb0b4cead",
+            "processed_by": "rkjo.platform.worker"
+          }
+        },
+        "metadata": {
+          "user_id": "alice",
+          "trace_id": "f869c566-3ea4-49d9-9499-cf72720ce0a8",
+          "tenant_id": "tenant-a",
+          "mission_id": "f6165625-3fe8-40b2-b590-945dac26c1da",
+          "request_id": "5fd1ddde-7cf9-4a8a-8b96-5b79f0e23d71",
+          "policy_context": {
+            "api_role": "operator"
+          }
+        },
+        "variables": {},
+        "input_data": {
+          "text": "neutral reusable workflow"
+        }
+      },
+      "metadata": {
+        "user_id": "alice",
+        "trace_id": "f869c566-3ea4-49d9-9499-cf72720ce0a8",
+        "tenant_id": "tenant-a",
+        "mission_id": "f6165625-3fe8-40b2-b590-945dac26c1da",
+        "request_id": "5fd1ddde-7cf9-4a8a-8b96-5b79f0e23d71",
+        "policy_context": {
+          "api_role": "operator"
+        }
+      },
+      "created_at": "2026-11-14T00:27:31.115515+00:00",
+      "definition": {
+        "name": "L1 neutral",
+        "steps": [
+          {
+            "name": "First",
+            "error": null,
+            "output": {
+              "payload": {
+                "outputs": {},
+                "variables": {},
+                "input_data": {
+                  "text": "neutral reusable workflow"
+                }
+              },
+              "message_id": "55e20973-c418-46aa-84f5-61f849614a17",
+              "processed_by": "rkjo.platform.worker"
+            },
+            "status": "completed",
+            "step_id": "first",
+            "metadata": {},
+            "position": 0,
+            "agent_name": null,
+            "started_at": "2026-11-14T00:27:31.135856+00:00",
+            "description": null,
+            "completed_at": "2026-11-14T00:27:31.336057+00:00",
+            "input_mapping": {},
+            "capability_name": "platform_task"
+          },
+          {
+            "name": "Second",
+            "error": null,
+            "output": {
+              "payload": {
+                "outputs": {
+                  "first": {
+                    "payload": {
+                      "outputs": {},
+                      "variables": {},
+                      "input_data": {
+                        "text": "neutral reusable workflow"
+                      }
+                    },
+                    "message_id": "55e20973-c418-46aa-84f5-61f849614a17",
+                    "processed_by": "rkjo.platform.worker"
+                  }
+                },
+                "variables": {},
+                "input_data": {
+                  "text": "neutral reusable workflow"
+                }
+              },
+              "message_id": "6210e4f3-0952-4d2e-a47b-22acb0b4cead",
+              "processed_by": "rkjo.platform.worker"
+            },
+            "status": "completed",
+            "step_id": "second",
+            "metadata": {},
+            "position": 1,
+            "agent_name": "rkjo.platform.worker",
+            "started_at": "2026-11-14T00:27:31.336438+00:00",
+            "description": null,
+            "completed_at": "2026-11-14T00:27:31.369572+00:00",
+            "input_mapping": {},
+            "capability_name": null
+          }
+        ],
+        "version": "1.0.0",
+        "metadata": {},
+        "description": null,
+        "workflow_id": "l1-neutral"
+      },
+      "started_at": "2026-11-14T00:27:31.135339+00:00",
+      "completed_at": "2026-11-14T00:27:31.369972+00:00",
+      "execution_id": "l1-624f0b5269f849ecbfd7bcbd1451a9b9",
+      "current_step_id": null
+    },
+    "intent_count": 2,
+    "outbox": [
+      {
+        "outbox_id": "55e20973-c418-46aa-84f5-61f849614a17",
+        "queue_name": "rkjo.platform.worker",
+        "message_payload": {
+          "source": "rkjo.workflow",
+          "target": "rkjo.platform.worker",
+          "payload": {
+            "outputs": {},
+            "variables": {},
+            "input_data": {
+              "text": "neutral reusable workflow"
+            }
+          },
+          "metadata": {
+            "user_id": "alice",
+            "trace_id": "f869c566-3ea4-49d9-9499-cf72720ce0a8",
+            "tenant_id": "tenant-a",
+            "mission_id": "f6165625-3fe8-40b2-b590-945dac26c1da",
+            "request_id": "5fd1ddde-7cf9-4a8a-8b96-5b79f0e23d71",
+            "reply_queue": "rkjo.workflow.results",
+            "policy_context": {
+              "api_role": "operator"
+            },
+            "capability_name": "platform_task",
+            "workflow_step_id": "first",
+            "workflow_execution_id": "l1-624f0b5269f849ecbfd7bcbd1451a9b9"
+          },
+          "priority": 5,
+          "created_at": "2026-11-14T00:27:31.140393Z",
+          "message_id": "55e20973-c418-46aa-84f5-61f849614a17",
+          "message_type": "workflow.step.execute",
+          "correlation_id": "6214d959-4ea0-493c-9110-3d6d3a4558a2"
+        },
+        "created_at": "2026-11-14 00:27:31.140396+00:00",
+        "published_at": "2026-11-14 00:27:31.269395+00:00"
+      },
+      {
+        "outbox_id": "6210e4f3-0952-4d2e-a47b-22acb0b4cead",
+        "queue_name": "rkjo.platform.worker",
+        "message_payload": {
+          "source": "rkjo.workflow",
+          "target": "rkjo.platform.worker",
+          "payload": {
+            "outputs": {
+              "first": {
+                "payload": {
+                  "outputs": {},
+                  "variables": {},
+                  "input_data": {
+                    "text": "neutral reusable workflow"
+                  }
+                },
+                "message_id": "55e20973-c418-46aa-84f5-61f849614a17",
+                "processed_by": "rkjo.platform.worker"
+              }
+            },
+            "variables": {},
+            "input_data": {
+              "text": "neutral reusable workflow"
+            }
+          },
+          "metadata": {
+            "user_id": "alice",
+            "trace_id": "f869c566-3ea4-49d9-9499-cf72720ce0a8",
+            "tenant_id": "tenant-a",
+            "mission_id": "f6165625-3fe8-40b2-b590-945dac26c1da",
+            "request_id": "5fd1ddde-7cf9-4a8a-8b96-5b79f0e23d71",
+            "reply_queue": "rkjo.workflow.results",
+            "policy_context": {
+              "api_role": "operator"
+            },
+            "capability_name": null,
+            "workflow_step_id": "second",
+            "workflow_execution_id": "l1-624f0b5269f849ecbfd7bcbd1451a9b9"
+          },
+          "priority": 5,
+          "created_at": "2026-11-14T00:27:31.340513Z",
+          "message_id": "6210e4f3-0952-4d2e-a47b-22acb0b4cead",
+          "message_type": "workflow.step.execute",
+          "correlation_id": "6214d959-4ea0-493c-9110-3d6d3a4558a2"
+        },
+        "created_at": "2026-11-14 00:27:31.340517+00:00",
+        "published_at": "2026-11-14 00:27:31.343066+00:00"
+      }
+    ]
+  }
+]

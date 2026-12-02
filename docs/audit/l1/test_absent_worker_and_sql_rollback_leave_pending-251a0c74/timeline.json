@@ -1,0 +1,138 @@
+[
+  {
+    "start": "api",
+    "pid": 73935,
+    "command": [
+      "/Users/rkjo/Projects/rkjo-ai-platform/.venv/bin/python",
+      "-m",
+      "uvicorn",
+      "rkjo_api.main:app",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "57977"
+    ]
+  },
+  {
+    "start": "worker",
+    "pid": 73936,
+    "command": [
+      "/Users/rkjo/Projects/rkjo-ai-platform/.venv/bin/python",
+      "-m",
+      "rkjo_worker.main"
+    ]
+  },
+  {
+    "stop": "worker",
+    "pid": 73936,
+    "exit": -9
+  },
+  {
+    "http": "POST",
+    "path": "/workflows/executions",
+    "identity": "a",
+    "status": 201,
+    "body": {
+      "execution_id": "l1-d5cb9dfb85454381956f6c1718253224",
+      "workflow_id": "l1-neutral",
+      "status": "pending",
+      "current_step_id": null,
+      "error": null,
+      "progress": 0.0
+    }
+  },
+  {
+    "http": "POST",
+    "path": "/workflows/executions/l1-d5cb9dfb85454381956f6c1718253224/start",
+    "identity": "a",
+    "status": 503,
+    "body": {
+      "detail": "No available workflow agent."
+    }
+  },
+  {
+    "start": "worker",
+    "pid": 73937,
+    "command": [
+      "/Users/rkjo/Projects/rkjo-ai-platform/.venv/bin/python",
+      "-m",
+      "rkjo_worker.main"
+    ]
+  },
+  {
+    "http": "POST",
+    "path": "/workflows/executions/l1-d5cb9dfb85454381956f6c1718253224/start",
+    "identity": "a",
+    "status": 503,
+    "body": {
+      "detail": "Workflow transaction unavailable."
+    }
+  },
+  {
+    "start": "results",
+    "pid": 73938,
+    "command": [
+      "/Users/rkjo/Projects/rkjo-ai-platform/.venv/bin/python",
+      "-m",
+      "rkjo_worker.workflow_result_consumer"
+    ]
+  },
+  {
+    "start": "outbox",
+    "pid": 73939,
+    "command": [
+      "/Users/rkjo/Projects/rkjo-ai-platform/.venv/bin/python",
+      "-m",
+      "rkjo_worker.outbox_worker"
+    ]
+  },
+  {
+    "http": "POST",
+    "path": "/workflows/executions/l1-d5cb9dfb85454381956f6c1718253224/start",
+    "identity": "a",
+    "status": 202,
+    "body": {
+      "execution_id": "l1-d5cb9dfb85454381956f6c1718253224",
+      "workflow_id": "l1-neutral",
+      "status": "running",
+      "step_id": "first",
+      "queue_name": "rkjo.platform.worker",
+      "message_id": "66c3f7b8-37d6-4741-9f37-ac069cea8447",
+      "correlation_id": "ca2280aa-c594-44d3-b0e7-c465e8f042cd"
+    }
+  },
+  {
+    "http": "GET",
+    "path": "/workflows/executions/l1-d5cb9dfb85454381956f6c1718253224",
+    "identity": "a",
+    "status": 200,
+    "body": {
+      "execution_id": "l1-d5cb9dfb85454381956f6c1718253224",
+      "workflow_id": "l1-neutral",
+      "status": "completed",
+      "current_step_id": null,
+      "error": null,
+      "progress": 1.0
+    }
+  },
+  {
+    "stop": "api",
+    "pid": 73935,
+    "exit": -15
+  },
+  {
+    "stop": "worker",
+    "pid": 73937,
+    "exit": 0
+  },
+  {
+    "stop": "results",
+    "pid": 73938,
+    "exit": 0
+  },
+  {
+    "stop": "outbox",
+    "pid": 73939,
+    "exit": 0
+  }
+]

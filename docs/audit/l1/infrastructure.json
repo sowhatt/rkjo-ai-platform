@@ -1,0 +1,12 @@
+{
+  "project": "rkjo-l1-20261114",
+  "database_host": "127.0.0.1",
+  "database": "l1_test",
+  "base_sha": "377e0d02221927ac14ebfad48e85a8a873d17210",
+  "python": "3.12.13 (main, Mar  3 2026, 12:39:30) [Clang 21.0.0 (clang-2100.0.123.102)]",
+  "pytest_arguments": [
+    "tests",
+    "-q",
+    "--junitxml=.test-results/l1/full-suite.xml"
+  ]
+}

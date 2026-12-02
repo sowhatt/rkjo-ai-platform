@@ -1,0 +1,54 @@
+[
+  {
+    "name": "rkjo-l1-20261114-postgres-1",
+    "id": "86e479f7cfcdac6f7c4236eadffb6c02ebea57abeb19cd8542f428dfcd6f0f6d",
+    "image_id": "sha256:ccc6e83d6e35e931dc7c5def2022729d5a6c370318d099181995567ff1fb4d6b",
+    "image": "pgvector/pgvector:0.8.6-pg16-bookworm",
+    "ports": {
+      "5432/tcp": [
+        {
+          "HostIp": "127.0.0.1",
+          "HostPort": "63671"
+        }
+      ]
+    },
+    "mounts": [
+      {
+        "Type": "volume",
+        "Name": "rkjo-l1-20261114_l1_pg",
+        "Source": "/var/lib/docker/volumes/rkjo-l1-20261114_l1_pg/_data",
+        "Destination": "/var/lib/postgresql/data",
+        "Driver": "local",
+        "Mode": "rw",
+        "RW": true,
+        "Propagation": ""
+      }
+    ]
+  },
+  {
+    "name": "rkjo-l1-20261114-rabbitmq-1",
+    "id": "5a9494051e34ef6a0972985938970e70574c853f7704236032727268582491d6",
+    "image_id": "sha256:e582c0bc7766f3342496d8485efb5a1df782b5ce3886ad017e2eaae442311f69",
+    "image": "rabbitmq:3.13.7-management",
+    "ports": {
+      "5672/tcp": [
+        {
+          "HostIp": "127.0.0.1",
+          "HostPort": "63670"
+        }
+      ]
+    },
+    "mounts": [
+      {
+        "Type": "volume",
+        "Name": "rkjo-l1-20261114_l1_mq",
+        "Source": "/var/lib/docker/volumes/rkjo-l1-20261114_l1_mq/_data",
+        "Destination": "/var/lib/rabbitmq",
+        "Driver": "local",
+        "Mode": "rw",
+        "RW": true,
+        "Propagation": ""
+      }
+    ]
+  }
+]

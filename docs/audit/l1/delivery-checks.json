@@ -1,0 +1,12 @@
+{
+  "candidate_sha": "2820c5a4a7071a6c348602f3f149aa09bbc7cd0a",
+  "package": "rkjo-kernel 0.2.0.dev1",
+  "wheel_sha256": "265665032e8908999bcde2b363e1ab41516157d752f63dd38c66bce195e52b2a",
+  "installed_target": "/tmp/rkjo-l1-package-2820c5a",
+  "outside_repository_imports": "PASS",
+  "installed_registry_security_transport_hashes_match_candidate": true,
+  "compose_config": "PASS; application images not built or deployed",
+  "git_diff_check": "PASS",
+  "patch_apply_check_on_base": "PASS",
+  "shared_venv_modified": false
+}

@@ -1,0 +1,2494 @@
+diff --git a/compose.l1.yml b/compose.l1.yml
+new file mode 100644
+index 0000000..5c1e0e0
+--- /dev/null
++++ b/compose.l1.yml
+@@ -0,0 +1,30 @@
++# Dedicated acceptance infrastructure. Never reuse development/production DSNs.
++services:
++  postgres:
++    image: pgvector/pgvector:0.8.6-pg16-bookworm
++    environment:
++      POSTGRES_USER: l1
++      POSTGRES_PASSWORD: l1-test-only
++      POSTGRES_DB: l1_test
++    ports: ["127.0.0.1::5432"]
++    volumes: ["l1_pg:/var/lib/postgresql/data"]
++    healthcheck:
++      test: ["CMD-SHELL", "pg_isready -U l1 -d l1_test"]
++      interval: 2s
++      timeout: 3s
++      retries: 30
++  rabbitmq:
++    image: rabbitmq:3.13.7-management
++    environment:
++      RABBITMQ_DEFAULT_USER: l1
++      RABBITMQ_DEFAULT_PASS: l1-test-only
++    ports: ["127.0.0.1::5672"]
++    volumes: ["l1_mq:/var/lib/rabbitmq"]
++    healthcheck:
++      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
++      interval: 2s
++      timeout: 5s
++      retries: 30
++volumes:
++  l1_pg:
++  l1_mq:
+diff --git a/docker-compose.yml b/docker-compose.yml
+index eb66996..ed39571 100644
+--- a/docker-compose.yml
++++ b/docker-compose.yml
+@@ -172,6 +172,8 @@ services:
+       ]
+ 
+     environment:
++      RKJO_DATABASE_URL: postgresql://rkjo:rkjo_password@postgres:5432/rkjo
++      RKJO_WORKFLOW_RESULT_SECRET: ${RKJO_WORKFLOW_RESULT_SECRET:?Set a dedicated result signing key of at least 32 bytes}
+       APP_ENV: production
+       DEBUG: "false"
+       LOG_LEVEL: INFO
+@@ -214,6 +216,33 @@ services:
+     restart: unless-stopped
+ 
+ 
++  workflow-results:
++    build: .
++    command: ["python", "-m", "rkjo_worker.workflow_result_consumer"]
++    environment:
++      RKJO_DATABASE_URL: postgresql://rkjo:rkjo_password@postgres:5432/rkjo
++      RABBITMQ_URL: amqp://rkjo:rkjo_password@rabbitmq:5672/
++      RKJO_WORKFLOW_RESULT_SECRET: ${RKJO_WORKFLOW_RESULT_SECRET:?Set a dedicated result signing key of at least 32 bytes}
++    depends_on:
++      workflow-migrate:
++        condition: service_completed_successfully
++      rabbitmq:
++        condition: service_healthy
++    restart: unless-stopped
++
++  workflow-outbox:
++    build: .
++    command: ["python", "-m", "rkjo_worker.outbox_worker"]
++    environment:
++      RKJO_DATABASE_URL: postgresql://rkjo:rkjo_password@postgres:5432/rkjo
++      RABBITMQ_URL: amqp://rkjo:rkjo_password@rabbitmq:5672/
++    depends_on:
++      workflow-migrate:
++        condition: service_completed_successfully
++      rabbitmq:
++        condition: service_healthy
++    restart: unless-stopped
++
+ volumes:
+   rabbitmq_data:
+   postgres_data:
+diff --git a/docs/workflow/L1_EXECUTION.md b/docs/workflow/L1_EXECUTION.md
+new file mode 100644
+index 0000000..82141ec
+--- /dev/null
++++ b/docs/workflow/L1_EXECUTION.md
+@@ -0,0 +1,172 @@
++# L1 — workflow neutre durable, configuration et recette
++
++Périmètre : `AGT-03`, `MIS-02`, `WF-04`, `WF-07`, `SEC-03` du plan de clôture.
++Base : consolidation `377e0d02221927ac14ebfad48e85a8a873d17210`.
++Aucun LLM, domaine métier, navigateur ou fournisseur externe nécessaire.
++
++## Contrat livré
++
++L'API crée l'exécution insert-only avec tenant, principal, rôle, mission, trace
++et requête issus de l'identité/du serveur. Les champs d'autorité fournis dans
++les métadonnées globales ou d'étape sont refusés (403) ; les champs JSON inconnus
++au niveau requête/étape sont refusés (422). Un tenant explicitement fourni et
++identique au tenant authentifié reste compatible. Une clé API est un principal
++technique `api-key:<empreinte>`, uniquement pour les workflows ; elle ne devient
++pas un utilisateur des autres domaines. Les données `input_data` restent des
++données, jamais une source d'autorité.
++
++Le premier start verrouille la ligne d'exécution et applique le contrôle tenant
++dans cette transaction. État RUNNING et intention outbox sont commis ensemble.
++Le second start concurrent reçoit 409 ; route absente ou erreur PostgreSQL donne
++503 avec rollback. L'API ne se connecte pas au broker pour préparer ce start.
++Le dispatch par capacité conserve la capacité et cible le nom de l'agent résolu.
++
++API, worker et résultat utilisent `PostgresAgentRegistry`. L'instance s'enregistre
++au démarrage du runtime, renouvelle un bail, et ne peut modifier le statut d'une
++instance qui l'a remplacée. Après SIGKILL, découverte indisponible au plus tard à
++l'expiration du bail (30 s par défaut). Une panne immédiatement après découverte
++peut laisser un message en attente, mais son intention durable reste récupérable.
++Le bootstrap du registre est sérialisé pour des démarrages simultanés.
++
++Avant tout appel agent, la requête broker doit être identique à l'intention
++outbox persistée : ID, payload, cible, source, contexte, étape et file de retour.
++Le worker vérifie également l'état et le propriétaire persistés, sous verrou.
++Un ancien message authentique d'une étape achevée est acquitté sans nouvel appel.
++Un message falsifié ne publie pas de faux résultat d'échec. Les retries du profil
++livré sont ceux du transport RabbitMQ (même enveloppe, trois tentatives, puis DLQ).
++Les retries applicatifs créant de nouveaux IDs ne sont pas activés sur ce profil.
++
++Le résultat complet est signé HMAC-SHA256 par le worker. Le consumer vérifie
++signature, source/cible, corrélation, requête d'origine, tenant, principal et
++étape **avant** l'inbox. Un faux message réutilisant un ID légitime ne peut donc
++pas empoisonner la déduplication. Résultat, inbox et intention suivante partagent
++la transaction existante. Une panne de publication du résultat réussi ne devient
++plus un faux résultat métier d'échec.
++
++La base et la clé HMAC appartiennent aux services de confiance. La clé du profil
++ne doit être accessible qu'au worker neutre et au consumer de résultats. Elle
++n'est ni une donnée de message ni un credential client. Ce profil qualifie un
++worker générique ; la délégation entre services mutuellement non fiables demande
++des credentials distincts et une politique dédiée. Pas de promesse d'effet
++externe exactement une fois. Révocation dynamique, RLS, production et L2 restent
++hors périmètre.
++
++Les deux copies de métadonnées d'autorité existantes sont conservées et doivent
++concorder. Les anciennes exécutions sans contexte canonique complet ne démarrent
++pas (404) ; aucune adoption automatique depuis un message ou un nouvel appelant.
++Toute migration doit obtenir l'identité d'une source de confiance. Les intentions
++outbox publiées restent nécessaires à l'autorisation et aux replays : ne pas les
++purger tant que l'exécution et sa fenêtre de reprise sont conservées.
++
++## Provenance et adaptations
++
++| Source existante | Reprise L1 |
++| --- | --- |
++| `df46bf2` | Registre PostgreSQL partagé et factories |
++| `a117602`, `6085120` | Garde par instance, enregistrement au start, tests rotation |
++| `a8c8e8e`, `80556e3` | Publisher worker et registre du consumer |
++| `c59b87c`, `a33a4e5`, `b947a11` | Factory UoW, premier dispatch transactionnel, cible résolue |
++| S1 `55681df`/`ada39d0` | Principe de comparaison à l'autorité persistée ; adaptation aux deux metadata A, capacité seule et reply_queue canonique non nul |
++
++Aucun fichier d'endpoint métier repris. Les patches Runtime ont été adaptés pour
++conserver `context_runtime`. Le contrôle tenant de la consolidation reste dans
++le start transactionnel. Ajouts nécessaires : expiration d'instance, admission
++contre outbox, signature de résultat, refus des autorités HTTP, priorité du
++contexte canonique à la frontière outil, configuration et recette.
++
++## Reproduction sur services exclusivement dédiés
++
++Prérequis : Docker/Compose, Python 3.12 avec les dépendances de test, Poppler et
++Tesseract pour la suite complète. Le manifeste de l'environnement réellement
++utilisé est livré avec les preuves. Le runner refuse un projet sans préfixe
++`rkjo-l1-` ou une copie contenant `.env`, vérifie la santé et l'identité Compose,
++utilise les ports localhost attribués et écrase les DSN hérités.
++
++Depuis la copie isolée, sans autre campagne simultanée dans ce projet :
++
++```bash
++docker compose -p rkjo-l1-20261114 -f compose.l1.yml up -d --wait
++/Users/rkjo/Projects/rkjo-ai-platform/.venv/bin/python scripts/l1_test.py --project rkjo-l1-20261114 tests/l1 -q --junitxml=.test-results/l1/acceptance.xml
++/Users/rkjo/Projects/rkjo-ai-platform/.venv/bin/python scripts/l1_test.py --project rkjo-l1-20261114 tests -q --junitxml=.test-results/l1/full-suite.xml
++```
++
++Ces commandes utilisent le venv existant en lecture seule. Sur une autre machine,
++créer son propre venv et installer les versions de `environment-freeze.txt` des
++preuves, ou qualifier séparément `requirements-test-lock.txt` ; remplacer ensuite
++le chemin Python dans les deux commandes. Aucune installation de dépendances ne
++doit modifier un environnement partagé.
++
++Le runner lance, sans remplacer leurs factories, les commandes suivantes en
++enfants indépendants avec DSN dédiés et clés de test :
++
++```bash
++python -m uvicorn rkjo_api.main:app --host 127.0.0.1 --port PORT_LIBRE
++python -m rkjo_worker.main
++python -m rkjo_worker.workflow_result_consumer
++python -m rkjo_worker.outbox_worker
++```
++
++La migration est la vraie `PostgreSQLWorkflowUnitOfWork.initialize_schema()`.
++Pour un lancement manuel, la commande équivalente est :
++
++```bash
++python -m rkjo_kernel.workflow.schema_bootstrap
++```
++
++`PYTHONPATH` doit inclure `platform/kernel:platform/api:platform/worker:domains/education:.`
++pour les imports actuels de l'API ; aucun parcours Éducation n'est requis par L1.
++`DATABASE_URL` et `RKJO_DATABASE_URL` doivent désigner la même base dédiée.
++
++| Variable | Contrat |
++| --- | --- |
++| `RKJO_DATABASE_URL`, `DATABASE_URL` | DSN PostgreSQL dédié ; obligatoire pour la recette |
++| `RABBITMQ_URL` | Broker dédié ; le runner configure aussi `RKJO_TEST_RABBITMQ_URL` |
++| `RKJO_JWT_SECRET` | Clé JWT locale de test, distincte de la clé résultat |
++| `RKJO_API_KEY` | Configuration d'authentification API, même pour tester les refus anonymes |
++| `RKJO_WORKFLOW_RESULT_SECRET` | Au moins 32 octets ; requis dans worker et résultat ; absent → refus de bootstrap sécurisé |
++| `RKJO_WORKFLOW_RESULT_QUEUE` | Même valeur API/worker/consumer ; défaut `rkjo.workflow.results` |
++| `RKJO_WORKER_LEASE_SECONDS` | Positif ; défaut 30, recette 3 ; renouvellement à bail/3 |
++| `RKJO_WORKER_HEALTH_HOST/PORT` | Interface et port libres ; recette localhost |
++| `RKJO_OUTBOX_POLL_INTERVAL_SECONDS` | Défaut 1 s, recette 0,05 s |
++
++Le Compose applicatif contient désormais les quatre services. Sa syntaxe est
++vérifiée ; la preuve d'exécution L1 est celle des commandes natives ci-dessus,
++pas une qualification de construction/déploiement des images applicatives.
++
++## Scénarios et preuves
++
++`tests/l1/test_acceptance.py` contient sept scénarios réels :
++
++1. Deux étapes capacité puis nom, passage des sorties, relecture après redémarrage
++   des quatre processus et refus de recréation insert-only.
++2. Deux starts sous barrière : 202/409, une intention ; SIGKILL API après commit
++   avant publisher, reprise puis deux sorties.
++3. SIGKILL worker, expiration réelle du bail, 503/PENDING ; trigger PostgreSQL
++   d'échec après INSERT outbox, rollback intégral ; retrait du trigger et succès.
++4. Refus HTTP anonyme/viewer/intertenant/non lié, champs forgés globalement/dans
++   l'étape, legacy sans propriétaire, sans mutation ni intention.
++5. Requêtes broker falsifiées et résultats signés incohérents ou non signés : DLQ
++   réelle, zéro progression, puis traitement du message légitime portant le même ID.
++6. Pause du consumer après commit mais avant ACK, SIGKILL, redelivery réelle,
++   une seule continuation ; replay d'une ancienne requête sans nouvel effet.
++7. Échec SQL transitoire avant inbox par trigger à séquence non rollbackée :
++   tentative broker 2/3 observée, puis COMPLETED, sans DLQ.
++
++Le seul instrument du scénario 6 est `tests/l1/process_fault.py`, qui suspend
++`BlockingChannel.basic_ack` dans le vrai consumer. Il ne remplace ni handler,
++ni factory, ni base, ni broker. Les autres pannes utilisent SIGKILL ou SQL réel.
++Un huitième test bibliothèque vérifie la priorité de l'identité canonique vers
++l'outil local ; ce test n'est pas présenté comme un appel outil distribué.
++
++Conserver `.test-results/l1/` : JUnit, manifeste d'infrastructure, versions Python,
++chronologies HTTP et PID/commandes, sorties SQL, logs des quatre processus. Aucun
++JWT ni secret de connexion n'est écrit dans les chronologies. Les scénarios sont
++sériels et utilisent des triggers globaux **dans la seule base de test dédiée**.
++
++Après conservation des preuves, arrêter uniquement le projet de recette :
++
++```bash
++docker compose -p rkjo-l1-20261114 -f compose.l1.yml stop
++```
++
++Cette commande conserve les volumes. Ne pas arrêter ou nettoyer d'autres projets.
+diff --git a/platform/api/rkjo_api/dependencies.py b/platform/api/rkjo_api/dependencies.py
+index 2c9d82e..b4c781d 100644
+--- a/platform/api/rkjo_api/dependencies.py
++++ b/platform/api/rkjo_api/dependencies.py
+@@ -64,11 +64,16 @@ from rkjo_kernel.rag.semantic_search import (
+     SemanticSearchService,
+ )
+ from rkjo_kernel.monitoring.metrics import MetricsRegistry
+-from rkjo_kernel.registry.registry import AgentRegistry
++from rkjo_kernel.registry.postgres_registry import (
++    PostgresAgentRegistry,
++)
+ from rkjo_kernel.services.registry_service import RegistryService
+ from rkjo_kernel.workflow.agent_routing import WorkflowAgentRouter
+ from rkjo_kernel.workflow.async_dispatch import AsyncWorkflowDispatcher
+ from rkjo_kernel.workflow.engine import WorkflowEngine
++from rkjo_kernel.workflow.postgres_unit_of_work import (
++    PostgreSQLWorkflowUnitOfWork,
++)
+ from rkjo_kernel.workflow.repository.postgres import (
+     PostgreSQLWorkflowRepository,
+ )
+@@ -96,6 +101,18 @@ def get_workflow_engine() -> WorkflowEngine:
+     )
+ 
+ 
++def get_workflow_uow_factory():
++    """Build transactions that atomically persist workflow state and outbox."""
++    database_url = get_database_url()
++
++    def factory() -> PostgreSQLWorkflowUnitOfWork:
++        return PostgreSQLWorkflowUnitOfWork(
++            database_url
++        )
++
++    return factory
++
++
+ 
+ def get_event_bus() -> RabbitMQEventBus:
+     return RabbitMQEventBus()
+@@ -103,14 +120,18 @@ def get_event_bus() -> RabbitMQEventBus:
+ 
+ def get_async_dispatcher() -> AsyncWorkflowDispatcher:
+     return AsyncWorkflowDispatcher(
+-        event_bus=get_event_bus(),
++        event_bus=None,
+         metrics=get_metrics_registry(),
+     )
+ 
+ 
+ 
+-def get_agent_registry() -> AgentRegistry:
+-    return AgentRegistry()
++def get_agent_registry() -> PostgresAgentRegistry:
++    registry = PostgresAgentRegistry(
++        get_database_url()
++    )
++    registry.initialize_schema()
++    return registry
+ 
+ 
+ def get_registry_service() -> RegistryService:
+diff --git a/platform/api/rkjo_api/main.py b/platform/api/rkjo_api/main.py
+index 842fd4e..1a7c903 100644
+--- a/platform/api/rkjo_api/main.py
++++ b/platform/api/rkjo_api/main.py
+@@ -1,10 +1,14 @@
+-from rkjo_api.workflow_security import require_workflow_identity, bind_workflow_metadata, authorize_workflow
++import os
++import psycopg
++from datetime import datetime, timezone
++from rkjo_kernel.workflow.outbox import OutboxMessage
++from rkjo_api.workflow_security import require_workflow_identity, bind_workflow_metadata, authorize_workflow, authorize_workflow_start, RESERVED
+ from rkjo_api.identity import AuthenticatedIdentity
+ from fastapi import Depends, FastAPI, HTTPException, Request
+ from fastapi.responses import JSONResponse
+ from typing import Any
+ 
+-from pydantic import BaseModel, Field
++from pydantic import BaseModel, Field, ConfigDict
+ 
+ from rkjo_api.bearer_auth import (
+     resolve_bearer_identity_with_tenant,
+@@ -35,6 +39,7 @@ from rkjo_api.dependencies import (
+     get_workflow_agent_router,
+     get_workflow_engine,
+     get_workflow_repository,
++    get_workflow_uow_factory,
+ )
+ from rkjo_kernel.monitoring.metrics import MetricsRegistry
+ from rkjo_kernel.workflow.async_dispatch import AsyncWorkflowDispatcher
+@@ -219,6 +224,7 @@ class HealthResponse(BaseModel):
+ 
+ 
+ class WorkflowStepRequest(BaseModel):
++    model_config = ConfigDict(extra="forbid")
+     step_id: str
+     name: str
+     agent_name: str | None = None
+@@ -234,6 +240,7 @@ class WorkflowStepRequest(BaseModel):
+ 
+ 
+ class CreateWorkflowExecutionRequest(BaseModel):
++    model_config = ConfigDict(extra="forbid")
+     workflow_id: str
+     name: str
+     version: str = "1.0.0"
+@@ -345,6 +352,8 @@ def create_execution(
+     ),
+ ) -> WorkflowExecutionResponse:
+     try:
++        if any((RESERVED | {"tenant_id"}).intersection(step.metadata) for step in request.steps):
++            raise HTTPException(status_code=403, detail="Step authority is server-managed.")
+         definition = WorkflowDefinition(
+             workflow_id=request.workflow_id,
+             name=request.name,
+@@ -398,52 +407,78 @@ def create_execution(
+ def start_execution(
+     execution_id: str,
+     identity: AuthenticatedIdentity = Depends(require_workflow_identity),
+-    engine: WorkflowEngine = Depends(
+-        get_workflow_engine
+-    ),
+     dispatcher: AsyncWorkflowDispatcher = Depends(
+         get_async_dispatcher
+     ),
+     router: WorkflowAgentRouter = Depends(
+         get_workflow_agent_router
+     ),
++    uow_factory=Depends(
++        get_workflow_uow_factory
++    ),
+ ) -> WorkflowDispatchResponse:
++    """Atomically start a workflow and enqueue its first dispatch intent."""
+     try:
+-        execution = engine.load_execution(
+-            execution_id
+-        )
+-    except KeyError as exc:
+-        raise HTTPException(
+-            status_code=404,
+-            detail="Workflow execution not found.",
+-        ) from exc
++        with uow_factory() as uow:
++            engine = WorkflowEngine(
++                repository=uow.workflows,
++                metrics=get_metrics_registry(),
++            )
+ 
+-    authorize_workflow(identity, execution)
++            try:
++                execution = engine.load_execution(
++                    execution_id
++                )
++            except KeyError as exc:
++                raise HTTPException(
++                    status_code=404,
++                    detail="Workflow execution not found.",
++                ) from exc
+ 
+-    try:
+-        engine.start(execution)
++            authorize_workflow_start(identity, execution)
++            engine.start(execution)
+ 
+-        step = engine.start_next_step(
+-            execution
+-        )
++            step = engine.start_next_step(
++                execution
++            )
++
++            if step is None:
++                raise ValueError(
++                    "Workflow has no executable step."
++                )
+ 
+-        if step is None:
+-            raise ValueError(
+-                "Workflow has no executable step."
++            route = router.resolve(
++                step
+             )
+ 
+-        route = router.resolve(
+-            step
+-        )
++            queue_name, message = dispatcher.prepare(
++                step=step,
++                context=execution.context,
++                queue_name=route.queue_name,
++                execution_id=execution.execution_id,
++                reply_queue=os.getenv("RKJO_WORKFLOW_RESULT_QUEUE", "rkjo.workflow.results"),
++                target_agent_name=route.agent_name,
++            )
+ 
+-        result = dispatcher.dispatch(
+-            step=step,
+-            context=execution.context,
+-            queue_name=route.queue_name,
+-            execution_id=execution.execution_id,
+-            reply_queue="rkjo.workflow.results",
+-        )
++            uow.outbox.add(
++                OutboxMessage(
++                    outbox_id=message.message_id,
++                    queue_name=queue_name,
++                    message=message,
++                    created_at=datetime.now(
++                        timezone.utc
++                    ),
++                )
++            )
++
++            uow.commit()
+ 
++    except LookupError as exc:
++        raise HTTPException(status_code=503, detail="No available workflow agent.") from exc
++    except psycopg.Error as exc:
++        raise HTTPException(status_code=503, detail="Workflow transaction unavailable.") from exc
++    except HTTPException:
++        raise
+     except (
+         ValueError,
+         InvalidWorkflowTransitionError,
+@@ -457,10 +492,10 @@ def start_execution(
+         execution_id=execution.execution_id,
+         workflow_id=execution.definition.workflow_id,
+         status=execution.status.value,
+-        step_id=result.step_id,
+-        queue_name=result.queue_name,
+-        message_id=result.message_id,
+-        correlation_id=result.correlation_id,
++        step_id=step.step_id,
++        queue_name=queue_name,
++        message_id=message.message_id,
++        correlation_id=message.correlation_id,
+     )
+ 
+ 
+diff --git a/platform/api/rkjo_api/workflow_security.py b/platform/api/rkjo_api/workflow_security.py
+index 73e8eb7..9d80a35 100644
+--- a/platform/api/rkjo_api/workflow_security.py
++++ b/platform/api/rkjo_api/workflow_security.py
+@@ -1,19 +1,40 @@
+ """Bind HTTP workflow ownership to authenticated identity, never request data."""
+-from fastapi import Depends, HTTPException
++from uuid import uuid4
++from dataclasses import replace
++import hashlib
++from fastapi import Depends, HTTPException, Request
+ from rkjo_api.identity import AuthenticatedIdentity, get_authenticated_identity
+ from rkjo_kernel.workflow.models.workflow_execution import WorkflowExecution
+ 
+ 
+-def require_workflow_identity(identity: AuthenticatedIdentity = Depends(get_authenticated_identity)) -> AuthenticatedIdentity:
++def require_workflow_identity(request: Request, identity: AuthenticatedIdentity = Depends(get_authenticated_identity)) -> AuthenticatedIdentity:
+     if not identity.tenant_id or not identity.tenant_id.strip():
+         raise HTTPException(status_code=403, detail="Tenant-bound identity required for workflows.")
++    if identity.subject is None:
++        credential = request.headers.get("X-API-Key", "")
++        if not credential:
++            raise HTTPException(status_code=403, detail="Workflow principal required.")
++        identity = replace(identity, subject="api-key:" + hashlib.sha256(credential.encode()).hexdigest()[:24])
+     return identity
+ 
+ 
++# Authority fields are never copied from request metadata. A matching tenant is
++# accepted for compatibility; all other reserved fields must be server-created.
++RESERVED = {"user_id", "subject", "role", "api_role", "policy_context", "permissions",
++            "scopes", "mission_id", "trace_id", "request_id", "parent_span_id",
++            "workflow_execution_id", "workflow_step_id", "agent_id", "capability_name",
++            "reply_queue", "attempt", "retry_of_message_id", "result_signature"}
++
++
+ def bind_workflow_metadata(identity: AuthenticatedIdentity, metadata: dict) -> dict:
++    if RESERVED.intersection(metadata) or any(k.startswith("retry_") for k in metadata):
++        raise HTTPException(status_code=403, detail="Workflow authority is server-managed.")
+     if "tenant_id" in metadata and metadata["tenant_id"] != identity.tenant_id:
+         raise HTTPException(status_code=403, detail="Cross-tenant workflow access is not permitted.")
+-    return {**metadata, "tenant_id": identity.tenant_id}
++    return {**metadata, "tenant_id": identity.tenant_id,
++            "user_id": identity.subject,
++            "policy_context": {"api_role": identity.role.value},
++            "mission_id": str(uuid4()), "trace_id": str(uuid4()), "request_id": str(uuid4())}
+ 
+ 
+ def authorize_workflow(identity: AuthenticatedIdentity, execution: WorkflowExecution) -> None:
+@@ -21,3 +42,13 @@ def authorize_workflow(identity: AuthenticatedIdentity, execution: WorkflowExecu
+     if (execution.metadata.get("tenant_id") != identity.tenant_id
+             or execution.context.metadata.get("tenant_id") != identity.tenant_id):
+         raise HTTPException(status_code=404, detail="Workflow execution not found.")
++
++
++def authorize_workflow_start(identity: AuthenticatedIdentity, execution: WorkflowExecution) -> None:
++    authorize_workflow(identity, execution)
++    meta = execution.metadata
++    if (meta != execution.context.metadata
++            or any(not isinstance(meta.get(k), str) or not meta[k].strip()
++                   for k in ("user_id", "mission_id", "trace_id", "request_id"))
++            or meta.get("policy_context", {}).get("api_role") not in {"operator", "admin"}):
++        raise HTTPException(status_code=404, detail="Workflow execution not found.")
+diff --git a/platform/kernel/rkjo_kernel/events/rabbitmq_event_bus.py b/platform/kernel/rkjo_kernel/events/rabbitmq_event_bus.py
+index 1641fdb..1746ac6 100644
+--- a/platform/kernel/rkjo_kernel/events/rabbitmq_event_bus.py
++++ b/platform/kernel/rkjo_kernel/events/rabbitmq_event_bus.py
+@@ -186,9 +186,10 @@ class RabbitMQEventBus(EventBus):
+                 message = AgentMessage.model_validate_json(body)
+ 
+                 self.logger.info(
+-                    "AgentMessage '%s' received from queue '%s'.",
++                    "AgentMessage '%s' received from queue '%s' (redelivered=%s).",
+                     message.message_id,
+                     queue_name,
++                    getattr(method, "redelivered", False),
+                 )
+ 
+                 callback(message)
+diff --git a/platform/kernel/rkjo_kernel/registry/postgres_registry.py b/platform/kernel/rkjo_kernel/registry/postgres_registry.py
+new file mode 100644
+index 0000000..40cf52d
+--- /dev/null
++++ b/platform/kernel/rkjo_kernel/registry/postgres_registry.py
+@@ -0,0 +1,338 @@
++"""PostgreSQL-backed agent registry for distributed RKJO runtimes."""
++
++from __future__ import annotations
++
++import json
++from datetime import datetime, timezone
++import os
++
++import psycopg
++
++from rkjo_kernel.registry.descriptor import (
++    AgentDescriptor,
++    AgentStatus,
++)
++from rkjo_kernel.registry.registry import AgentRegistry
++
++
++class PostgresAgentRegistry(AgentRegistry):
++    """Share agent discovery state across API and worker processes."""
++
++    def __init__(
++        self,
++        database_url: str,
++    ) -> None:
++        if not database_url or not database_url.strip():
++            raise ValueError(
++                "database_url must not be empty."
++            )
++
++        self.database_url = database_url
++        self.lease_seconds = float(os.getenv("RKJO_WORKER_LEASE_SECONDS", "30"))
++        if self.lease_seconds <= 0:
++            raise ValueError("Worker lease must be positive.")
++
++    def initialize_schema(self) -> None:
++        query = """
++        CREATE TABLE IF NOT EXISTS agent_registry (
++            name TEXT PRIMARY KEY,
++            status TEXT NOT NULL,
++            priority INTEGER NOT NULL,
++            payload JSONB NOT NULL,
++            updated_at TIMESTAMPTZ NOT NULL
++                DEFAULT CURRENT_TIMESTAMP
++        );
++
++        CREATE INDEX IF NOT EXISTS
++            idx_agent_registry_status
++        ON agent_registry(status);
++
++        CREATE INDEX IF NOT EXISTS
++            idx_agent_registry_priority
++        ON agent_registry(priority DESC);
++        """
++
++        with psycopg.connect(
++            self.database_url
++        ) as connection:
++            with connection.cursor() as cursor:
++                # Serialize first boot across API/worker/result processes.
++                cursor.execute("SELECT pg_advisory_xact_lock(76430101)")
++                cursor.execute(query)
++
++    def register(
++        self,
++        descriptor: AgentDescriptor,
++    ) -> None:
++        query = """
++        INSERT INTO agent_registry (
++            name,
++            status,
++            priority,
++            payload,
++            updated_at
++        )
++        VALUES (
++            %s,
++            %s,
++            %s,
++            %s::jsonb,
++            CURRENT_TIMESTAMP
++        )
++        ON CONFLICT (name)
++        DO UPDATE SET
++            status = EXCLUDED.status,
++            priority = EXCLUDED.priority,
++            payload = EXCLUDED.payload,
++            updated_at = CURRENT_TIMESTAMP;
++        """
++
++        payload = descriptor.model_dump(
++            mode="json"
++        )
++
++        with psycopg.connect(
++            self.database_url
++        ) as connection:
++            with connection.cursor() as cursor:
++                cursor.execute(
++                    query,
++                    (
++                        descriptor.name,
++                        descriptor.status.value,
++                        descriptor.priority,
++                        json.dumps(payload),
++                    ),
++                )
++
++    def unregister(
++        self,
++        agent_name: str,
++    ) -> None:
++        normalized_name = (
++            agent_name.strip().lower()
++        )
++
++        query = """
++        DELETE FROM agent_registry
++        WHERE name = %s
++        RETURNING name;
++        """
++
++        with psycopg.connect(
++            self.database_url
++        ) as connection:
++            with connection.cursor() as cursor:
++                cursor.execute(
++                    query,
++                    (normalized_name,),
++                )
++                row = cursor.fetchone()
++
++        if row is None:
++            raise KeyError(
++                f"Agent '{normalized_name}' "
++                "is not registered."
++            )
++
++    def find_by_name(
++        self,
++        agent_name: str,
++    ) -> AgentDescriptor | None:
++        normalized_name = (
++            agent_name.strip().lower()
++        )
++
++        query = """
++        SELECT payload, updated_at
++        FROM agent_registry
++        WHERE name = %s;
++        """
++
++        with psycopg.connect(
++            self.database_url
++        ) as connection:
++            with connection.cursor() as cursor:
++                cursor.execute(
++                    query,
++                    (normalized_name,),
++                )
++                row = cursor.fetchone()
++
++        if row is None:
++            return None
++
++        return self._live_descriptor(row)
++
++    def list_agents(
++        self,
++    ) -> list[AgentDescriptor]:
++        query = """
++        SELECT payload, updated_at
++        FROM agent_registry
++        ORDER BY name ASC;
++        """
++
++        with psycopg.connect(
++            self.database_url
++        ) as connection:
++            with connection.cursor() as cursor:
++                cursor.execute(query)
++                rows = cursor.fetchall()
++
++        return [
++            self._live_descriptor(row)
++            for row in rows
++        ]
++
++    def _live_descriptor(self, row):
++        descriptor = AgentDescriptor.model_validate(row[0])
++        if (descriptor.metadata.get("instance_id") and
++                (datetime.now(timezone.utc) - row[1]).total_seconds() > self.lease_seconds):
++            return descriptor.model_copy(update={"status": AgentStatus.STOPPED})
++        return descriptor
++
++    def heartbeat(self, agent_name: str, instance_id: str) -> None:
++        # Old processes cannot renew or overwrite their replacement's lease.
++        with psycopg.connect(self.database_url) as connection:
++            connection.execute("UPDATE agent_registry SET updated_at=CURRENT_TIMESTAMP "
++                               "WHERE name=%s AND payload->'metadata'->>'instance_id'=%s",
++                               (agent_name, instance_id))
++
++    def find_available_agents(
++        self,
++    ) -> list[AgentDescriptor]:
++        return [
++            descriptor
++            for descriptor in self.list_agents()
++            if descriptor.is_available()
++        ]
++
++    def find_by_capability(
++        self,
++        capability_name: str,
++        only_available: bool = True,
++    ) -> list[AgentDescriptor]:
++        normalized_capability = (
++            capability_name.strip().lower()
++        )
++
++        matching_agents = [
++            descriptor
++            for descriptor in self.list_agents()
++            if descriptor.has_capability(
++                normalized_capability
++            )
++        ]
++
++        if only_available:
++            matching_agents = [
++                descriptor
++                for descriptor in matching_agents
++                if descriptor.is_available()
++            ]
++
++        return sorted(
++            matching_agents,
++            key=lambda descriptor: (
++                descriptor.priority
++            ),
++            reverse=True,
++        )
++
++    def update_status(
++        self,
++        agent_name: str,
++        status: AgentStatus,
++        *,
++        instance_id: str | None = None,
++    ) -> AgentDescriptor:
++        normalized_name = agent_name.strip().lower()
++
++        descriptor = self.find_by_name(
++            normalized_name
++        )
++
++        if descriptor is None:
++            raise KeyError(
++                f"Agent '{normalized_name}' "
++                "is not registered."
++            )
++
++        if instance_id is None:
++            updated_descriptor = (
++                descriptor.model_copy(
++                    update={
++                        "status": status,
++                    }
++                )
++            )
++
++            self.register(
++                updated_descriptor
++            )
++
++            return updated_descriptor
++
++        query = """
++        UPDATE agent_registry
++        SET
++            status = %s,
++            payload = jsonb_set(
++                payload,
++                '{status}',
++                to_jsonb(%s::text),
++                true
++            ),
++            updated_at = CURRENT_TIMESTAMP
++        WHERE name = %s
++          AND payload->'metadata'->>'instance_id' = %s
++        RETURNING payload;
++        """
++
++        with psycopg.connect(
++            self.database_url
++        ) as connection:
++            with connection.cursor() as cursor:
++                cursor.execute(
++                    query,
++                    (
++                        status.value,
++                        status.value,
++                        normalized_name,
++                        instance_id,
++                    ),
++                )
++                row = cursor.fetchone()
++
++        if row is None:
++            current = self.find_by_name(
++                normalized_name
++            )
++
++            if current is None:
++                raise KeyError(
++                    f"Agent '{normalized_name}' "
++                    "is not registered."
++                )
++
++            return current
++
++        return AgentDescriptor.model_validate(
++            row[0]
++        )
++
++    def count(self) -> int:
++        query = """
++        SELECT COUNT(*)
++        FROM agent_registry;
++        """
++
++        with psycopg.connect(
++            self.database_url
++        ) as connection:
++            with connection.cursor() as cursor:
++                cursor.execute(query)
++                row = cursor.fetchone()
++
++        return int(row[0]) if row else 0
+diff --git a/platform/kernel/rkjo_kernel/registry/registry.py b/platform/kernel/rkjo_kernel/registry/registry.py
+index e6ec4eb..c7c1006 100644
+--- a/platform/kernel/rkjo_kernel/registry/registry.py
++++ b/platform/kernel/rkjo_kernel/registry/registry.py
+@@ -160,11 +160,17 @@ class AgentRegistry:
+         self,
+         agent_name: str,
+         status: AgentStatus,
++        *,
++        instance_id: str | None = None,
+     ) -> AgentDescriptor:
+         """
+         Met à jour le statut d'un agent.
+ 
+-        Retourne le descripteur mis à jour.
++        Lorsque instance_id est fourni, la mise à jour
++        n'est appliquée que si l'instance est toujours
++        propriétaire de l'enregistrement courant.
++
++        Retourne le descripteur courant.
+         """
+ 
+         descriptor = self.find_by_name(agent_name)
+@@ -174,6 +180,13 @@ class AgentRegistry:
+                 f"Agent '{agent_name}' is not registered."
+             )
+ 
++        if (
++            instance_id is not None
++            and descriptor.metadata.get("instance_id")
++            != instance_id
++        ):
++            return descriptor
++
+         updated_descriptor = descriptor.model_copy(
+             update={
+                 "status": status,
+diff --git a/platform/kernel/rkjo_kernel/runtime/agent_runtime.py b/platform/kernel/rkjo_kernel/runtime/agent_runtime.py
+index 85a780c..dd56752 100644
+--- a/platform/kernel/rkjo_kernel/runtime/agent_runtime.py
++++ b/platform/kernel/rkjo_kernel/runtime/agent_runtime.py
+@@ -8,7 +8,7 @@ from rkjo_kernel.logging.structured import structured_log
+ from rkjo_kernel.messages.agent_message import AgentMessage
+ from rkjo_kernel.monitoring.metrics import MetricsRegistry
+ from rkjo_kernel.mission.execution_context import ExecutionContext
+-from rkjo_kernel.registry.descriptor import AgentStatus
++from rkjo_kernel.registry.descriptor import AgentDescriptor, AgentStatus
+ from rkjo_kernel.runtime.context_runtime import AgentContextRuntime, RuntimeContextRequest
+ from rkjo_kernel.runtime.dead_letter_publisher import DeadLetterPublisher
+ from rkjo_kernel.runtime.result_publisher import AgentResultPublisher
+@@ -50,6 +50,9 @@ class AgentRuntime:
+         dead_letter_publisher: DeadLetterPublisher | None = None,
+         metrics: MetricsRegistry | None = None,
+         context_runtime: AgentContextRuntime | None = None,
++        instance_id: str | None = None,
++        descriptor: AgentDescriptor | None = None,
++        authorization=None,
+     ) -> None:
+         """
+         Initialise le Runtime sans le démarrer.
+@@ -69,6 +72,9 @@ class AgentRuntime:
+         self.dead_letter_publisher = dead_letter_publisher
+         self.metrics = metrics
+         self.context_runtime = context_runtime
++        self.instance_id = instance_id
++        self.descriptor = descriptor
++        self.authorization = authorization
+ 
+         self.status = RuntimeStatus.CREATED
+         self.last_error: str | None = None
+@@ -111,9 +117,12 @@ class AgentRuntime:
+         self.last_error = None
+ 
+         try:
++            if self.descriptor is not None:
++                self.registry_service.register_agent(self.descriptor)
+             self.registry_service.update_agent_status(
+                 agent_name=self.agent.agent_name,
+                 status=AgentStatus.AVAILABLE,
++                instance_id=self.instance_id,
+             )
+ 
+             self.status = RuntimeStatus.RUNNING
+@@ -183,6 +192,11 @@ class AgentRuntime:
+         Message lifecycle, metrics and registry status changes remain
+         centralized in the internal runtime pipeline.
+         """
++        if self.authorization is not None:
++            with self.authorization.admit(message, self.agent.agent_name) as admitted:
++                if not admitted:
++                    return None
++                return self._handle_message(message)
+         return self._handle_message(message)
+ 
+     def _consume_message(
+@@ -322,11 +336,14 @@ class AgentRuntime:
+         self.registry_service.update_agent_status(
+             agent_name=self.agent.agent_name,
+             status=AgentStatus.BUSY,
++            instance_id=self.instance_id,
+         )
+ 
++        result_ready = False
+         try:
+             self._prepare_context(message)
+             result = self.agent._handle_message(message)
++            result_ready = True
+ 
+             self.total_runtime_messages += 1
+             self._increment_metric(
+@@ -430,6 +447,7 @@ class AgentRuntime:
+             if (
+                 self.result_publisher is not None
+                 and not should_retry
++                and not result_ready
+             ):
+                 self.result_publisher.publish_failure(
+                     request=message,
+@@ -465,6 +483,7 @@ class AgentRuntime:
+                 self.registry_service.update_agent_status(
+                     agent_name=self.agent.agent_name,
+                     status=AgentStatus.AVAILABLE,
++                    instance_id=self.instance_id,
+                 )
+ 
+     def _prepare_context(self, message: AgentMessage) -> None:
+@@ -523,6 +542,7 @@ class AgentRuntime:
+             self.registry_service.update_agent_status(
+                 agent_name=self.agent.agent_name,
+                 status=AgentStatus.ERROR,
++                instance_id=self.instance_id,
+             )
+         except KeyError:
+             self.logger.warning(
+@@ -539,6 +559,7 @@ class AgentRuntime:
+             self.registry_service.update_agent_status(
+                 agent_name=self.agent.agent_name,
+                 status=AgentStatus.STOPPED,
++                instance_id=self.instance_id,
+             )
+         except KeyError:
+             self.logger.warning(
+diff --git a/platform/kernel/rkjo_kernel/runtime/result_publisher.py b/platform/kernel/rkjo_kernel/runtime/result_publisher.py
+index 5cf1a1e..5085956 100644
+--- a/platform/kernel/rkjo_kernel/runtime/result_publisher.py
++++ b/platform/kernel/rkjo_kernel/runtime/result_publisher.py
+@@ -20,6 +20,7 @@ _TRACE_METADATA_KEYS = (
+     "user_id",
+     "request_id",
+     "parent_span_id",
++    "policy_context",
+ )
+ 
+ 
+@@ -45,9 +46,11 @@ class AgentResultPublisher:
+         *,
+         event_bus: EventBus,
+         source: str,
++        authenticator=None,
+     ) -> None:
+         self.event_bus = event_bus
+         self.source = source
++        self.authenticator = authenticator
+ 
+     def publish_success(
+         self,
+@@ -76,6 +79,9 @@ class AgentResultPublisher:
+             metadata=_result_metadata(request),
+         )
+ 
++        if self.authenticator is not None:
++            self.authenticator.sign(response)
++
+         self.event_bus.publish_agent_message(
+             queue_name=reply_queue,
+             message=response,
+@@ -110,6 +116,9 @@ class AgentResultPublisher:
+             metadata=_result_metadata(request),
+         )
+ 
++        if self.authenticator is not None:
++            self.authenticator.sign(response)
++
+         self.event_bus.publish_agent_message(
+             queue_name=reply_queue,
+             message=response,
+diff --git a/platform/kernel/rkjo_kernel/services/registry_service.py b/platform/kernel/rkjo_kernel/services/registry_service.py
+index f0f0046..7cc1284 100644
+--- a/platform/kernel/rkjo_kernel/services/registry_service.py
++++ b/platform/kernel/rkjo_kernel/services/registry_service.py
+@@ -166,6 +166,8 @@ class RegistryService:
+         self,
+         agent_name: str,
+         status: AgentStatus,
++        *,
++        instance_id: str | None = None,
+     ) -> AgentDescriptor:
+         """
+         Met à jour le statut d'un agent.
+@@ -186,6 +188,7 @@ class RegistryService:
+         updated_agent = self.registry.update_status(
+             agent_name=agent_name,
+             status=status,
++            instance_id=instance_id,
+         )
+ 
+         self.logger.info(
+diff --git a/platform/kernel/rkjo_kernel/workflow/async_dispatch.py b/platform/kernel/rkjo_kernel/workflow/async_dispatch.py
+index e6b9af0..150981c 100644
+--- a/platform/kernel/rkjo_kernel/workflow/async_dispatch.py
++++ b/platform/kernel/rkjo_kernel/workflow/async_dispatch.py
+@@ -31,7 +31,7 @@ class AsyncWorkflowDispatcher:
+     def __init__(
+         self,
+         *,
+-        event_bus: EventBus,
++        event_bus: EventBus | None,
+         source: str = "rkjo.workflow",
+         metrics: MetricsRegistry | None = None,
+     ) -> None:
+@@ -110,6 +110,8 @@ class AsyncWorkflowDispatcher:
+             target_agent_name=target_agent_name,
+         )
+ 
++        if self.event_bus is None:
++            raise RuntimeError("This dispatcher only prepares durable intents.")
+         self.event_bus.publish_agent_message(
+             queue_name=prepared_queue,
+             message=message,
+diff --git a/platform/kernel/rkjo_kernel/workflow/capability_tool_execution_adapter.py b/platform/kernel/rkjo_kernel/workflow/capability_tool_execution_adapter.py
+index 2b6b583..c9a4020 100644
+--- a/platform/kernel/rkjo_kernel/workflow/capability_tool_execution_adapter.py
++++ b/platform/kernel/rkjo_kernel/workflow/capability_tool_execution_adapter.py
+@@ -147,8 +147,8 @@ class CapabilityToolExecutionAdapter(AgentExecutionAdapter):
+                 "correlation_id",
+             ),
+             metadata={
+-                **deepcopy(context.metadata),
+                 **deepcopy(step.metadata),
++                **deepcopy(context.metadata),
+             },
+         )
+ 
+diff --git a/platform/kernel/rkjo_kernel/workflow/in_memory_unit_of_work.py b/platform/kernel/rkjo_kernel/workflow/in_memory_unit_of_work.py
+index 0dc0066..810c50b 100644
+--- a/platform/kernel/rkjo_kernel/workflow/in_memory_unit_of_work.py
++++ b/platform/kernel/rkjo_kernel/workflow/in_memory_unit_of_work.py
+@@ -42,6 +42,9 @@ class InMemoryOutboxStore(OutboxStore):
+     ) -> None:
+         self._messages[message.outbox_id] = message
+ 
++    def get(self, outbox_id: str) -> OutboxMessage | None:
++        return self._messages.get(outbox_id)
++
+     def pending(
+         self,
+         *,
+diff --git a/platform/kernel/rkjo_kernel/workflow/outbox.py b/platform/kernel/rkjo_kernel/workflow/outbox.py
+index 7fa419d..94ac526 100644
+--- a/platform/kernel/rkjo_kernel/workflow/outbox.py
++++ b/platform/kernel/rkjo_kernel/workflow/outbox.py
+@@ -29,6 +29,10 @@ class OutboxStore(Protocol):
+         """Persist one message for later publication."""
+         ...
+ 
++    def get(self, outbox_id: str) -> OutboxMessage | None:
++        """Read a retained intent, including one already published."""
++        ...
++
+     def pending(
+         self,
+         *,
+diff --git a/platform/kernel/rkjo_kernel/workflow/postgres_unit_of_work.py b/platform/kernel/rkjo_kernel/workflow/postgres_unit_of_work.py
+index a4fbfc1..7954d77 100644
+--- a/platform/kernel/rkjo_kernel/workflow/postgres_unit_of_work.py
++++ b/platform/kernel/rkjo_kernel/workflow/postgres_unit_of_work.py
+@@ -253,6 +253,16 @@ class PostgreSQLTransactionalOutboxStore:
+                 ),
+             )
+ 
++    def get(self, outbox_id: str) -> OutboxMessage | None:
++        with self._connection.cursor() as cursor:
++            cursor.execute("SELECT outbox_id, queue_name, message_payload, created_at "
++                           "FROM workflow_outbox WHERE outbox_id = %s", (outbox_id,))
++            row = cursor.fetchone()
++        if row is None:
++            return None
++        return OutboxMessage(outbox_id=row[0], queue_name=row[1],
++                             message=AgentMessage.model_validate(row[2]), created_at=row[3])
++
+     def pending(
+         self,
+         *,
+diff --git a/platform/kernel/rkjo_kernel/workflow/security_authorization.py b/platform/kernel/rkjo_kernel/workflow/security_authorization.py
+new file mode 100644
+index 0000000..96851c0
+--- /dev/null
++++ b/platform/kernel/rkjo_kernel/workflow/security_authorization.py
+@@ -0,0 +1,114 @@
++"""Workflow admission against server-owned state and durable dispatch intents.
++
++Adapted from S1 WorkflowAuthorization: retain consolidation's dual metadata,
++capability routing and canonical result queue. Dynamic grant revocation is a
++separate concern. SQL and the result-signing key belong to trusted services.
++"""
++from contextlib import contextmanager
++import hashlib
++import hmac
++import json
++import os
++
++from rkjo_kernel.messages.agent_message import AgentMessage
++from rkjo_kernel.runtime.result_publisher import _result_metadata
++
++
++class WorkflowAdmissionDenied(PermissionError):
++    """An untrusted message must not produce an agent effect or failure result."""
++
++
++class ResultAuthenticator:
++    """Authenticate the whole result envelope, including payload and source."""
++
++    def __init__(self, key: str):
++        if len(key.encode()) < 32:
++            raise ValueError("Workflow result key must contain at least 32 bytes.")
++        self._key = key.encode()
++
++    @classmethod
++    def from_env(cls):
++        return cls(os.environ.get("RKJO_WORKFLOW_RESULT_SECRET", ""))
++
++    def _digest(self, message):
++        envelope = message.model_dump(mode="json")
++        envelope["metadata"].pop("result_signature", None)
++        body = json.dumps(envelope, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
++        return hmac.new(self._key, body.encode(), hashlib.sha256).hexdigest()
++
++    def sign(self, message):
++        message.metadata["result_signature"] = self._digest(message)
++
++    def verify(self, message):
++        signature = message.metadata.get("result_signature")
++        if not isinstance(signature, str) or not hmac.compare_digest(signature, self._digest(message)):
++            raise WorkflowAdmissionDenied("Unauthenticated workflow result.")
++
++
++class WorkflowAuthorization:
++    def __init__(self, *, uow_factory, reply_queue, authenticator=None):
++        self.uow_factory = uow_factory
++        self.reply_queue = reply_queue
++        self.authenticator = authenticator
++
++    @staticmethod
++    def _owned(execution):
++        if execution is None:
++            raise WorkflowAdmissionDenied("Workflow unavailable.")
++        meta = execution.context.metadata
++        if (any(not isinstance(meta.get(k), str) or not meta[k].strip()
++                for k in ("tenant_id", "user_id", "mission_id", "trace_id", "request_id"))
++                or meta != execution.metadata
++                or meta.get("policy_context", {}).get("api_role") not in {"operator", "admin"}):
++            raise WorkflowAdmissionDenied("Workflow authority unavailable; explicit migration required.")
++        return meta
++
++    def _request(self, uow, execution, identifier):
++        meta = self._owned(execution)
++        intent = uow.outbox.get(identifier)
++        if intent is None:
++            raise WorkflowAdmissionDenied("Unknown durable dispatch.")
++        request = intent.message
++        step = next((s for s in execution.definition.steps
++                     if s.step_id == request.metadata.get("workflow_step_id")), None)
++        if (step is None or request.source != "rkjo.workflow"
++                or request.message_type != "workflow.step.execute"
++                or request.metadata.get("workflow_execution_id") != execution.execution_id
++                or request.metadata.get("reply_queue") != self.reply_queue
++                or request.metadata.get("capability_name") != step.capability_name
++                or (step.agent_name and step.agent_name != request.target)
++                or any(request.metadata.get(k) != v for k, v in meta.items())):
++            raise WorkflowAdmissionDenied("Dispatch authority mismatch.")
++        return request, step
++
++    @contextmanager
++    def admit(self, message, agent_name):
++        # The row lock serializes admission with workflow transitions. No
++        # untrusted fields are applied to persisted ownership or agent context.
++        with self.uow_factory() as uow:
++            execution = uow.workflows.get(message.metadata.get("workflow_execution_id"))
++            request, step = self._request(uow, execution, message.message_id)
++            if message != request or message.target != agent_name:
++                raise WorkflowAdmissionDenied("Workflow request mismatch.")
++            if step.status.value in {"completed", "failed"}:
++                yield False  # ACK a genuine old request without another effect.
++                return
++            if (execution.status.value != "running" or execution.current_step_id != step.step_id
++                    or message.payload != {"input_data": execution.context.input_data,
++                                           "variables": execution.context.variables,
++                                           "outputs": execution.context.outputs}):
++                raise WorkflowAdmissionDenied("Workflow step unavailable.")
++            yield True
++
++    def authorize_result(self, uow, execution, message):
++        if self.authenticator is None:
++            raise WorkflowAdmissionDenied("Result authenticator required.")
++        self.authenticator.verify(message)
++        request, _ = self._request(uow, execution, message.metadata.get("request_message_id"))
++        metadata = dict(message.metadata)
++        metadata.pop("result_signature", None)
++        if (message.source != request.target or message.target != "rkjo.workflow"
++                or message.correlation_id != request.correlation_id
++                or metadata != _result_metadata(request)
++                or type(message.payload.get("success")) is not bool):
++            raise WorkflowAdmissionDenied("Workflow result authority mismatch.")
+diff --git a/platform/kernel/rkjo_kernel/workflow/transactional_result_handler.py b/platform/kernel/rkjo_kernel/workflow/transactional_result_handler.py
+index 0baa1f7..bc9545e 100644
+--- a/platform/kernel/rkjo_kernel/workflow/transactional_result_handler.py
++++ b/platform/kernel/rkjo_kernel/workflow/transactional_result_handler.py
+@@ -38,12 +38,14 @@ class TransactionalWorkflowResultHandler:
+         router: WorkflowAgentRouter,
+         dispatcher: AsyncWorkflowDispatcher,
+         reply_queue: str,
++        authorization=None,
+     ) -> None:
+         if not reply_queue or not reply_queue.strip():
+             raise ValueError(
+                 "reply_queue must not be empty."
+             )
+ 
++        self.authorization = authorization
+         self.uow_factory = uow_factory
+         self.router = router
+         self.dispatcher = dispatcher
+@@ -80,11 +82,6 @@ class TransactionalWorkflowResultHandler:
+             )
+ 
+         with self.uow_factory() as uow:
+-            if uow.inbox.contains(
+-                message.message_id
+-            ):
+-                return
+-
+             engine = WorkflowEngine(
+                 repository=uow.workflows,
+             )
+@@ -100,6 +97,12 @@ class TransactionalWorkflowResultHandler:
+                 execution_id
+             )
+ 
++            if self.authorization is not None:
++                self.authorization.authorize_result(uow, execution, message)
++            # Validate before inbox: a forged envelope cannot poison a valid ID.
++            if uow.inbox.contains(message.message_id):
++                return
++
+             if execution.current_step_id != step_id:
+                 self._handle_stale_result(
+                     engine=engine,
+diff --git a/platform/worker/rkjo_worker/main.py b/platform/worker/rkjo_worker/main.py
+index cd2c590..eb9c9bc 100644
+--- a/platform/worker/rkjo_worker/main.py
++++ b/platform/worker/rkjo_worker/main.py
+@@ -4,8 +4,12 @@ from __future__ import annotations
+ 
+ import os
+ import signal
++from threading import Event, Thread
+ from typing import Any
++from uuid import uuid4
+ 
++from rkjo_kernel.workflow.postgres_unit_of_work import PostgreSQLWorkflowUnitOfWork
++from rkjo_kernel.workflow.security_authorization import WorkflowAuthorization, ResultAuthenticator
+ from rkjo_kernel.agents.base_agent import BaseAgent
+ from rkjo_kernel.events.event_bus import EventBus
+ from rkjo_kernel.events.rabbitmq_event_bus import RabbitMQEventBus
+@@ -16,7 +20,11 @@ from rkjo_worker.agent_catalog import (
+ from rkjo_worker.health_http import HealthHTTPServer
+ from rkjo_worker.runtime_health import RuntimeHealthAdapter
+ from rkjo_kernel.registry.registry import AgentRegistry
++from rkjo_kernel.registry.postgres_registry import (
++    PostgresAgentRegistry,
++)
+ from rkjo_kernel.runtime.agent_runtime import AgentRuntime
++from rkjo_kernel.runtime.result_publisher import AgentResultPublisher
+ from rkjo_kernel.services.registry_service import RegistryService
+ 
+ 
+@@ -53,6 +61,7 @@ def get_env(
+ 
+ def build_runtime(
+     event_bus: EventBus | None = None,
++    registry: AgentRegistry | None = None,
+ ) -> AgentRuntime:
+     """Build the production runtime and register its discoverable capability.
+ 
+@@ -61,18 +70,52 @@ def build_runtime(
+     default adapter.
+     """
+ 
++    database_url = (os.getenv("RKJO_DATABASE_URL") or os.getenv("DATABASE_URL") or "").strip()
+     bus = event_bus or RabbitMQEventBus()
+ 
+-    registry = AgentRegistry()
++    registry_backend = registry
++
++    # Keep injected/test runtimes isolated in memory.
++    # Production runtimes share discovery through PostgreSQL.
++    if registry_backend is None:
++        if event_bus is not None:
++            registry_backend = AgentRegistry()
++        else:
++            database_url = (
++                os.getenv("RKJO_DATABASE_URL")
++                or os.getenv("DATABASE_URL")
++                or ""
++            ).strip()
++
++            if not database_url:
++                raise RuntimeError(
++                    "DATABASE_URL or RKJO_DATABASE_URL "
++                    "is required."
++                )
++
++            postgres_registry = (
++                PostgresAgentRegistry(
++                    database_url
++                )
++            )
++            postgres_registry.initialize_schema()
++            registry_backend = postgres_registry
+ 
+     registry_service = RegistryService(
+-        registry=registry
++        registry=registry_backend
+     )
+ 
++    instance_id = uuid4().hex
++
+     descriptor = build_platform_worker_descriptor()
+ 
+-    registry_service.register_agent(
+-        descriptor
++    descriptor = descriptor.model_copy(
++        update={
++            "metadata": {
++                **descriptor.metadata,
++                "instance_id": instance_id,
++            }
++        }
+     )
+ 
+     agent = PlatformWorkerAgent(
+@@ -81,10 +124,29 @@ def build_runtime(
+         event_bus=bus,
+     )
+ 
++    authorization = None
++    authenticator = None
++    if event_bus is None:
++        authenticator = ResultAuthenticator.from_env()
++        authorization = WorkflowAuthorization(
++            uow_factory=lambda: PostgreSQLWorkflowUnitOfWork(database_url),
++            reply_queue=get_env("RKJO_WORKFLOW_RESULT_QUEUE", "rkjo.workflow.results"),
++        )
++
++    result_publisher = AgentResultPublisher(
++        event_bus=bus,
++        source=descriptor.name,
++        authenticator=authenticator,
++    )
++
+     return AgentRuntime(
+         agent=agent,
+         event_bus=bus,
+         registry_service=registry_service,
++        result_publisher=result_publisher,
++        instance_id=instance_id,
++        descriptor=descriptor,
++        authorization=authorization,
+     )
+ 
+ 
+@@ -122,12 +184,29 @@ def main() -> None:
+         _stop_handler,
+     )
+ 
++    heartbeat_stop = Event()
++    def heartbeat():
++        registry = runtime.registry_service.registry
++        if not isinstance(registry, PostgresAgentRegistry):
++            return
++        interval = max(0.1, registry.lease_seconds / 3)
++        while not heartbeat_stop.wait(interval):
++            try:
++                registry.heartbeat(runtime.agent.agent_name, runtime.instance_id)
++            except Exception:
++                # A failed heartbeat expires discovery; never advertise falsely.
++                runtime.logger.exception("Worker registry heartbeat failed.")
++    heartbeat_thread = Thread(target=heartbeat, daemon=True)
++
+     try:
++        heartbeat_thread.start()
+         health_server.start()
+         runtime.start()
+     except KeyboardInterrupt:
+         pass
+     finally:
++        heartbeat_stop.set()
++        heartbeat_thread.join(timeout=2)
+         health_server.stop()
+         runtime.event_bus.close()
+ 
+diff --git a/platform/worker/rkjo_worker/workflow_result_consumer.py b/platform/worker/rkjo_worker/workflow_result_consumer.py
+index fa5a3c8..0b268cd 100644
+--- a/platform/worker/rkjo_worker/workflow_result_consumer.py
++++ b/platform/worker/rkjo_worker/workflow_result_consumer.py
+@@ -7,12 +7,12 @@ import signal
+ import time
+ from collections.abc import Callable
+ 
++from rkjo_kernel.workflow.security_authorization import WorkflowAuthorization, ResultAuthenticator
+ from rkjo_kernel.events.event_bus import EventBus
+ from rkjo_kernel.events.rabbitmq_event_bus import RabbitMQEventBus
+ from rkjo_kernel.logging.logger import get_logger
+ from rkjo_worker.health import WorkerHealth
+-from rkjo_kernel.registry.descriptor import AgentStatus
+-from rkjo_kernel.registry.registry import AgentRegistry
++from rkjo_kernel.registry.postgres_registry import PostgresAgentRegistry
+ from rkjo_kernel.services.registry_service import RegistryService
+ from rkjo_kernel.workflow.agent_routing import WorkflowAgentRouter
+ from rkjo_kernel.workflow.async_dispatch import AsyncWorkflowDispatcher
+@@ -22,9 +22,6 @@ from rkjo_kernel.workflow.postgres_unit_of_work import (
+ from rkjo_kernel.workflow.transactional_result_handler import (
+     TransactionalWorkflowResultHandler,
+ )
+-from rkjo_worker.agent_catalog import (
+-    register_platform_worker,
+-)
+ 
+ 
+ logger = get_logger(__name__)
+@@ -66,17 +63,15 @@ def build_result_handler(
+         "rkjo.workflow.results",
+     )
+ 
+-    registry = AgentRegistry()
++    registry = PostgresAgentRegistry(
++        database_url
++    )
++    registry.initialize_schema()
+ 
+     registry_service = RegistryService(
+         registry=registry,
+     )
+ 
+-    register_platform_worker(
+-        registry_service,
+-        status=AgentStatus.AVAILABLE,
+-    )
+-
+     router = WorkflowAgentRouter(
+         registry_service=registry_service,
+     )
+@@ -94,6 +89,10 @@ def build_result_handler(
+         router=router,
+         dispatcher=dispatcher,
+         reply_queue=result_queue,
++        authorization=WorkflowAuthorization(
++            uow_factory=uow_factory, reply_queue=result_queue,
++            authenticator=ResultAuthenticator.from_env(),
++        ),
+     )
+ 
+     return result_queue, handler
+diff --git a/scripts/l1_test.py b/scripts/l1_test.py
+new file mode 100644
+index 0000000..156ff33
+--- /dev/null
++++ b/scripts/l1_test.py
+@@ -0,0 +1,58 @@
++"""Run tests only against the dedicated compose.l1.yml project.
++
++Usage: python scripts/l1_test.py --project rkjo-l1-20261114 [pytest arguments]
++The caller starts Compose explicitly. No shared services or .env are used.
++"""
++import argparse
++import json
++import os
++from pathlib import Path
++import subprocess
++import sys
++
++ROOT = Path(__file__).resolve().parents[1]
++
++
++def environment(project):
++    if (ROOT / ".env").exists():
++        raise ValueError("The isolated recipe must not contain a .env file.")
++    if not project.startswith("rkjo-l1-"):
++        raise ValueError("A dedicated rkjo-l1-* project is mandatory.")
++    command = ["docker", "compose", "-p", project, "-f", str(ROOT / "compose.l1.yml")]
++    rows = [json.loads(line) for line in subprocess.check_output(
++        command + ["ps", "--format", "json"], text=True).splitlines()]
++    ports = {}
++    for row in rows:
++        assert row["Project"] == project and row["Health"] == "healthy"
++        ports[row["Service"]] = row["Publishers"][0]["PublishedPort"]
++    env = {k: v for k, v in os.environ.items() if not k.startswith(
++        ("RKJO_", "DATABASE", "RABBIT", "OPENAI", "PYTHONPATH"))}
++    db = f"postgresql://l1:l1-test-only@127.0.0.1:{ports['postgres']}/l1_test"
++    mq = f"amqp://l1:l1-test-only@127.0.0.1:{ports['rabbitmq']}/"
++    env.update(RKJO_TEST_DATABASE_URL=db, RKJO_DATABASE_URL=db, DATABASE_URL=db,
++               RKJO_TEST_RABBITMQ_URL=mq, RABBITMQ_URL=mq,
++               RKJO_WORKFLOW_RESULT_SECRET="l1-only-result-signing-key-12345678901234567890",
++               RKJO_JWT_SECRET="l1-only-jwt-signing-key-12345678901234567890",
++               RKJO_API_KEY="l1-only-api-key", RKJO_API_TENANT_ID="tenant-a",
++               RKJO_WORKER_LEASE_SECONDS="3", RKJO_OUTBOX_POLL_INTERVAL_SECONDS="0.05",
++               PYTHONDONTWRITEBYTECODE="1", PYTHONUNBUFFERED="1",
++               PYTHONPATH=os.pathsep.join(str(ROOT / p) for p in
++                   ("platform/kernel", "platform/api", "platform/worker", "domains/education", ".")),
++               RKJO_L1_EVIDENCE=str(ROOT / ".test-results/l1"))
++    return env
++
++
++if __name__ == "__main__":
++    parser = argparse.ArgumentParser()
++    parser.add_argument("--project", required=True)
++    args, pytest_args = parser.parse_known_args()
++    env = environment(args.project)
++    evidence = Path(env["RKJO_L1_EVIDENCE"])
++    evidence.mkdir(parents=True, exist_ok=True)
++    (evidence / "infrastructure.json").write_text(json.dumps({
++        "project": args.project, "database_host": "127.0.0.1", "database": "l1_test",
++        "base_sha": subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip(),
++        "python": sys.version, "pytest_arguments": pytest_args}, indent=2))
++    raise SystemExit(subprocess.call([sys.executable, "-m", "pytest"] +
++        (pytest_args or ["tests/l1", "-q", "--junitxml=.test-results/l1/acceptance.xml"]),
++        cwd=ROOT, env=env))
+diff --git a/tests/api/test_create_execution.py b/tests/api/test_create_execution.py
+index d3b9917..66d3d24 100644
+--- a/tests/api/test_create_execution.py
++++ b/tests/api/test_create_execution.py
+@@ -92,10 +92,12 @@ def test_create_execution(
+         "parcel_id": "P-100"
+     }
+ 
+-    assert stored.metadata == {
+-        "product": "ADIP",
+-        "tenant_id": "tenant-a",
+-    }
++    assert stored.metadata["product"] == "ADIP"
++    assert stored.metadata["tenant_id"] == "tenant-a"
++    assert stored.metadata["user_id"].startswith("api-key:")
++    assert stored.metadata["policy_context"] == {"api_role": "admin"}
++    assert all(stored.metadata[k] for k in ("mission_id", "trace_id", "request_id"))
++    assert stored.metadata == stored.context.metadata
+ 
+ 
+ def test_create_capability_routed_execution(
+diff --git a/tests/api/test_start_execution.py b/tests/api/test_start_execution.py
+index d124092..48ba00e 100644
+--- a/tests/api/test_start_execution.py
++++ b/tests/api/test_start_execution.py
+@@ -6,6 +6,7 @@ from rkjo_api.dependencies import (
+     get_async_dispatcher,
+     get_workflow_agent_router,
+     get_workflow_engine,
++    get_workflow_uow_factory,
+ )
+ from rkjo_api.main import app
+ from rkjo_kernel.events.event_bus import EventBus
+@@ -20,6 +21,7 @@ from rkjo_kernel.workflow.async_dispatch import (
+     AsyncWorkflowDispatcher,
+ )
+ from rkjo_kernel.workflow.engine import WorkflowEngine
++from rkjo_kernel.workflow.in_memory_unit_of_work import InMemoryWorkflowUnitOfWork
+ from rkjo_kernel.workflow.models.workflow_definition import (
+     WorkflowDefinition,
+ )
+@@ -115,6 +117,11 @@ def client(
+     event_bus,
+     router,
+ ):
++    uow = InMemoryWorkflowUnitOfWork()
++    uow.workflows = engine.repository
++    app.dependency_overrides[get_workflow_uow_factory] = lambda: lambda: uow
++    event_bus.outbox = uow.outbox
++
+     def override_engine():
+         return engine
+ 
+@@ -146,6 +153,7 @@ def client(
+     ) as test_client:
+         yield test_client
+ 
++    app.dependency_overrides.pop(get_workflow_uow_factory, None)
+     app.dependency_overrides.pop(
+         get_workflow_engine,
+         None,
+@@ -181,7 +189,9 @@ def create_execution(
+     return engine.create_execution(
+         definition,
+         execution_id="start-api-001",
+-        metadata={"tenant_id": "tenant-a"},
++        metadata={"tenant_id": "tenant-a", "user_id": "test-user",
++                  "mission_id": "test-mission", "trace_id": "test-trace", "request_id": "test-request",
++                  "policy_context": {"api_role": "admin"}},
+     )
+ 
+ 
+@@ -222,11 +232,10 @@ def test_start_execution_dispatches_first_step(
+ 
+     assert payload["correlation_id"]
+ 
+-    assert len(event_bus.messages) == 1
+-
+-    queue_name, message = (
+-        event_bus.messages[0]
+-    )
++    assert event_bus.messages == []
++    pending = event_bus.outbox.pending()
++    assert len(pending) == 1
++    queue_name, message = pending[0].queue_name, pending[0].message
+ 
+     assert queue_name == "weather.queue"
+ 
+diff --git a/tests/api/test_workflow_tenant_authorization.py b/tests/api/test_workflow_tenant_authorization.py
+index ac8e38a..f954043 100644
+--- a/tests/api/test_workflow_tenant_authorization.py
++++ b/tests/api/test_workflow_tenant_authorization.py
+@@ -1,7 +1,7 @@
+ import pytest
+ from fastapi.testclient import TestClient
+ from rkjo_api.main import app
+-from rkjo_api.dependencies import get_workflow_engine, get_async_dispatcher, get_workflow_agent_router
++from rkjo_api.dependencies import get_workflow_engine, get_async_dispatcher, get_workflow_agent_router, get_workflow_uow_factory
+ from rkjo_kernel.workflow.engine import WorkflowEngine
+ from rkjo_kernel.workflow.repository.memory import InMemoryWorkflowRepository
+ 
+@@ -14,10 +14,14 @@ HEADERS = {"X-API-Key": "rkjo-test-api-key"}
+ def setup():
+     repository = InMemoryWorkflowRepository()
+     engine = WorkflowEngine(repository=repository)
++    from rkjo_kernel.workflow.in_memory_unit_of_work import InMemoryWorkflowUnitOfWork
++    uow = InMemoryWorkflowUnitOfWork()
++    uow.workflows = repository
+     class NeverDispatch:
+         def dispatch(self, **kwargs):
+             pytest.fail("Unauthorized request reached dispatcher")
+     overrides = dict(app.dependency_overrides)
++    app.dependency_overrides[get_workflow_uow_factory] = lambda: lambda: uow
+     app.dependency_overrides[get_workflow_engine] = lambda: engine
+     app.dependency_overrides[get_async_dispatcher] = NeverDispatch
+     app.dependency_overrides[get_workflow_agent_router] = lambda: None
+diff --git a/tests/kernel/test_postgres_agent_registry_rolling_deploy.py b/tests/kernel/test_postgres_agent_registry_rolling_deploy.py
+new file mode 100644
+index 0000000..9d35d71
+--- /dev/null
++++ b/tests/kernel/test_postgres_agent_registry_rolling_deploy.py
+@@ -0,0 +1,109 @@
++import os
++from uuid import uuid4
++
++import psycopg
++
++from rkjo_kernel.registry.descriptor import (
++    AgentDescriptor,
++    AgentStatus,
++)
++from rkjo_kernel.registry.postgres_registry import (
++    PostgresAgentRegistry,
++)
++
++
++DATABASE_URL = os.getenv(
++    "RKJO_TEST_DATABASE_URL",
++    "postgresql://rkjo:rkjo_password@localhost:5432/rkjo",
++)
++
++AGENT_NAME = "rkjo.test.rolling-worker"
++
++
++def make_descriptor(
++    *,
++    status: AgentStatus,
++    instance_id: str,
++) -> AgentDescriptor:
++    return AgentDescriptor(
++        name=AGENT_NAME,
++        display_name="Rolling Worker",
++        product="RKJO",
++        queue_name="rkjo.test.rolling-worker",
++        status=status,
++        metadata={
++            "instance_id": instance_id,
++        },
++    )
++
++
++def clean_agent() -> None:
++    with psycopg.connect(DATABASE_URL) as connection:
++        with connection.cursor() as cursor:
++            cursor.execute(
++                "DELETE FROM agent_registry "
++                "WHERE name = %s;",
++                (AGENT_NAME,),
++            )
++
++
++def test_stale_worker_cannot_stop_newer_instance():
++    """
++    Railway rolling deployment scenario:
++
++    A registers.
++    B replaces A.
++    A shuts down afterwards.
++
++    The stale A shutdown must not change B to STOPPED.
++    """
++    registry = PostgresAgentRegistry(DATABASE_URL)
++    registry.initialize_schema()
++    clean_agent()
++
++    instance_a = str(uuid4())
++    instance_b = str(uuid4())
++
++    try:
++        registry.register(
++            make_descriptor(
++                status=AgentStatus.AVAILABLE,
++                instance_id=instance_a,
++            )
++        )
++
++        registry.register(
++            make_descriptor(
++                status=AgentStatus.AVAILABLE,
++                instance_id=instance_b,
++            )
++        )
++
++        current = registry.find_by_name(AGENT_NAME)
++
++        assert current is not None
++        assert current.metadata["instance_id"] == instance_b
++        assert current.status == AgentStatus.AVAILABLE
++
++        registry.update_status(
++            AGENT_NAME,
++            AgentStatus.STOPPED,
++            instance_id=instance_a,
++        )
++
++        current = registry.find_by_name(AGENT_NAME)
++
++        assert current is not None
++        assert current.metadata["instance_id"] == instance_b
++        assert current.status == AgentStatus.AVAILABLE
++
++    finally:
++        clean_agent()
++
++
++def test_concurrent_registry_schema_bootstrap():
++    from concurrent.futures import ThreadPoolExecutor
++    registry = PostgresAgentRegistry(DATABASE_URL)
++    with ThreadPoolExecutor(4) as pool:
++        list(pool.map(lambda _: registry.initialize_schema(), range(8)))
++    assert registry.count() >= 0
+diff --git a/tests/l1/process_fault.py b/tests/l1/process_fault.py
+new file mode 100644
+index 0000000..4e34ca9
+--- /dev/null
++++ b/tests/l1/process_fault.py
+@@ -0,0 +1,22 @@
++"""Fault probe only: run the delivered consumer, pause after commit before ACK.
++
++No factory, handler, persistence or broker is replaced. The parent kills this
++process after observing SQL commit, forcing RabbitMQ's real unacked redelivery.
++"""
++import os
++from pathlib import Path
++import runpy
++import time
++import pika
++
++original = pika.adapters.blocking_connection.BlockingChannel.basic_ack
++
++
++def pause_before_ack(self, *args, **kwargs):
++    Path(os.environ["L1_ACK_BARRIER"]).write_text("handler returned; ACK not sent")
++    while True:
++        time.sleep(0.1)
++
++
++pika.adapters.blocking_connection.BlockingChannel.basic_ack = pause_before_ack
++runpy.run_module("rkjo_worker.workflow_result_consumer", run_name="__main__")
+diff --git a/tests/l1/test_acceptance.py b/tests/l1/test_acceptance.py
+new file mode 100644
+index 0000000..ebfa2e6
+--- /dev/null
++++ b/tests/l1/test_acceptance.py
+@@ -0,0 +1,371 @@
++"""Real HTTP/process/SQL/AMQP acceptance for L1. No dependency_overrides."""
++from concurrent.futures import ThreadPoolExecutor
++import json
++import os
++from pathlib import Path
++import signal
++import socket
++import subprocess
++import sys
++import threading
++import time
++from uuid import uuid4
++
++import httpx
++import pika
++import psycopg
++import pytest
++
++from rkjo_api.jwt_auth import create_access_token
++from rkjo_api.security import ApiRole
++from rkjo_kernel.messages.agent_message import AgentMessage
++from rkjo_kernel.workflow.postgres_unit_of_work import PostgreSQLWorkflowUnitOfWork
++from rkjo_kernel.workflow.security_authorization import ResultAuthenticator
++
++ROOT = Path(__file__).resolve().parents[2]
++DB = os.environ["RKJO_TEST_DATABASE_URL"]
++MQ = os.environ["RKJO_TEST_RABBITMQ_URL"]
++EVIDENCE = Path(os.environ["RKJO_L1_EVIDENCE"])
++assert "@127.0.0.1:" in DB and DB.endswith("/l1_test")
++
++
++def wait(predicate, timeout=25):
++    deadline = time.monotonic() + timeout
++    last = None
++    while time.monotonic() < deadline:
++        try:
++            last = predicate()
++            if last:
++                return last
++        except (httpx.TransportError, psycopg.OperationalError):
++            pass
++        time.sleep(0.05)
++    raise AssertionError(f"Deadline exceeded; last value: {last!r}")
++
++
++def port():
++    with socket.socket() as sock:
++        sock.bind(("127.0.0.1", 0))
++        return sock.getsockname()[1]
++
++
++class Stack:
++    def __init__(self, name):
++        self.name = name + "-" + uuid4().hex[:8]
++        self.dir = EVIDENCE / self.name
++        self.dir.mkdir(parents=True)
++        self.env = dict(os.environ, RKJO_WORKER_HEALTH_HOST="127.0.0.1",
++                        RKJO_WORKER_HEALTH_PORT=str(port()))
++        self.url = f"http://127.0.0.1:{port()}"
++        self.processes, self.logs, self.events = {}, [], []
++        self.headers = {key: {"Authorization": "Bearer " + create_access_token(
++            subject=user, role=role, tenant_id=tenant)} for key, user, role, tenant in
++            [("a", "alice", ApiRole.OPERATOR, "tenant-a"),
++             ("b", "bob", ApiRole.OPERATOR, "tenant-b"),
++             ("viewer", "reader", ApiRole.VIEWER, "tenant-a"),
++             ("unbound", "old", ApiRole.ADMIN, None)]}
++        PostgreSQLWorkflowUnitOfWork(DB).initialize_schema()
++
++    def sql(self, query, values=()):
++        with psycopg.connect(DB) as conn:
++            cursor = conn.execute(query, values)
++            return cursor.fetchall() if cursor.description else []
++
++    def start(self, service, fault=False):
++        module = {"worker": "rkjo_worker.main", "results": "rkjo_worker.workflow_result_consumer",
++                  "outbox": "rkjo_worker.outbox_worker"}
++        if service == "api":
++            cmd = [sys.executable, "-m", "uvicorn", "rkjo_api.main:app", "--host", "127.0.0.1",
++                   "--port", self.url.rsplit(":", 1)[1]]
++        elif fault:
++            cmd = [sys.executable, str(ROOT / "tests/l1/process_fault.py")]
++            self.env["L1_ACK_BARRIER"] = str(self.dir / "ack-barrier")
++        else:
++            cmd = [sys.executable, "-m", module[service]]
++        log = (self.dir / f"{service}-{len(self.logs)}.log").open("w")
++        self.logs.append(log)
++        self.processes[service] = subprocess.Popen(cmd, cwd=ROOT, env=self.env,
++                                                  stdout=log, stderr=subprocess.STDOUT)
++        self.events.append({"start": service, "pid": self.processes[service].pid, "command": cmd})
++        if service == "api":
++            wait(lambda: httpx.get(self.url + "/health").status_code == 200)
++        elif service == "worker":
++            wait(lambda: httpx.get("http://127.0.0.1:" + self.env["RKJO_WORKER_HEALTH_PORT"] + "/ready").status_code == 200)
++
++    def stop(self, service, kill=False):
++        process = self.processes.pop(service, None)
++        if process is None:
++            return
++        process.send_signal(signal.SIGKILL if kill else signal.SIGTERM)
++        try:
++            process.wait(timeout=10)
++        except subprocess.TimeoutExpired:
++            process.kill()
++            process.wait(timeout=5)
++        self.events.append({"stop": service, "pid": process.pid, "exit": process.returncode})
++
++    def request(self, method, path, identity="a", **kwargs):
++        response = httpx.request(method, self.url + path, headers=self.headers.get(identity, {}),
++                                 timeout=15, **kwargs)
++        self.events.append({"http": method, "path": path, "identity": identity,
++                            "status": response.status_code, "body": response.json()})
++        return response
++
++    def payload(self, identifier):
++        return {"workflow_id": "l1-neutral", "name": "L1 neutral", "execution_id": identifier,
++                "input_data": {"text": "neutral reusable workflow"}, "steps": [
++                    {"step_id": "first", "name": "First", "capability_name": "platform_task", "position": 0},
++                    {"step_id": "second", "name": "Second", "agent_name": "rkjo.platform.worker", "position": 1}]}
++
++    def create(self):
++        identifier = "l1-" + uuid4().hex
++        assert self.request("POST", "/workflows/executions", json=self.payload(identifier)).status_code == 201
++        return identifier
++
++    def start_execution(self, identifier, expected=202):
++        response = self.request("POST", f"/workflows/executions/{identifier}/start")
++        assert response.status_code == expected, response.text
++        return response
++
++    def stored(self, identifier):
++        return self.sql("SELECT payload FROM workflow_executions WHERE execution_id=%s", (identifier,))[0][0]
++
++    def intents(self, identifier):
++        return self.sql("SELECT message_payload, published_at FROM workflow_outbox "
++                        "WHERE message_payload->'metadata'->>'workflow_execution_id'=%s ORDER BY created_at",
++                        (identifier,))
++
++    def complete(self, identifier):
++        wait(lambda: self.stored(identifier)["status"] == "completed")
++        value = self.stored(identifier)
++        outputs = value["context"]["outputs"]
++        assert set(outputs) == {"first", "second"}
++        assert outputs["second"]["payload"]["outputs"]["first"] == outputs["first"]
++        assert len(self.intents(identifier)) == 2
++        wait(lambda: all(row[1] is not None for row in self.intents(identifier)))
++        assert self.request("GET", f"/workflows/executions/{identifier}").json()["status"] == "completed"
++        (self.dir / f"{identifier}.json").write_text(json.dumps(value, indent=2))
++        return value
++
++    def publish(self, queue, message):
++        with pika.BlockingConnection(pika.URLParameters(MQ)) as conn:
++            ch = conn.channel()
++            ch.confirm_delivery()
++            ch.queue_declare(queue=queue, durable=True)
++            ch.basic_publish(exchange="", routing_key=queue, body=message.model_dump_json(),
++                             properties=pika.BasicProperties(delivery_mode=2), mandatory=True)
++
++    def take(self, queue):
++        with pika.BlockingConnection(pika.URLParameters(MQ)) as conn:
++            ch = conn.channel()
++            ch.queue_declare(queue=queue, durable=True)
++            method, _, body = ch.basic_get(queue, auto_ack=True)
++            return AgentMessage.model_validate_json(body) if method else None
++
++    def close(self):
++        for service in list(self.processes):
++            self.stop(service)
++        for log in self.logs:
++            log.close()
++        (self.dir / "timeline.json").write_text(json.dumps(self.events, indent=2))
++
++
++@pytest.fixture
++def stack(request):
++    value = Stack(request.node.name)
++    try:
++        value.start("api")
++        value.start("worker")
++        yield value
++    finally:
++        value.close()
++
++
++def test_two_steps_restart_and_insert_only(stack):
++    stack.start("results")
++    stack.start("outbox")
++    identifier = stack.create()
++    stack.start_execution(identifier)
++    value = stack.complete(identifier)
++    for service in ("api", "worker", "results", "outbox"):
++        stack.stop(service)
++        stack.start(service)
++    assert stack.complete(identifier) == value
++    assert stack.request("POST", "/workflows/executions", json=stack.payload(identifier)).status_code == 422
++    assert stack.stored(identifier) == value
++    meta = value["context"]["metadata"]
++    assert meta["tenant_id"] == "tenant-a" and meta["user_id"] == "alice"
++    assert meta["policy_context"] == {"api_role": "operator"}
++    for message, _ in stack.intents(identifier):
++        assert all(message["metadata"][k] == meta[k] for k in meta)
++        assert message["target"] == "rkjo.platform.worker"
++
++
++def test_concurrent_start_crash_before_publish(stack):
++    identifier = stack.create()
++    barrier = threading.Barrier(2)
++    def start():
++        barrier.wait()
++        return stack.request("POST", f"/workflows/executions/{identifier}/start").status_code
++    with ThreadPoolExecutor(2) as pool:
++        futures = [pool.submit(start) for _ in range(2)]
++        assert sorted(f.result() for f in futures) == [202, 409]
++    assert len(stack.intents(identifier)) == 1
++    assert stack.intents(identifier)[0][1] is None
++    stack.stop("api", kill=True)  # SQL commit observed, publisher not yet started.
++    stack.start("api")
++    stack.start("results")
++    stack.start("outbox")
++    stack.complete(identifier)
++
++
++def test_absent_worker_and_sql_rollback_leave_pending(stack):
++    stack.stop("worker", kill=True)
++    time.sleep(3.2)  # Lease expiration, not an optimistic cleanup of the registry.
++    identifier = stack.create()
++    stack.start_execution(identifier, expected=503)
++    assert stack.stored(identifier)["status"] == "pending"
++    assert stack.intents(identifier) == []
++    stack.start("worker")
++    # Real DB fault after insertion, in the same transaction as RUNNING.
++    stack.sql("""CREATE OR REPLACE FUNCTION l1_abort_outbox() RETURNS trigger LANGUAGE plpgsql AS $$
++      BEGIN RAISE EXCEPTION 'L1 injected rollback'; END $$;
++      CREATE TRIGGER l1_abort AFTER INSERT ON workflow_outbox
++      FOR EACH ROW EXECUTE FUNCTION l1_abort_outbox();""")
++    try:
++        stack.start_execution(identifier, expected=503)
++        assert stack.stored(identifier)["status"] == "pending"
++        assert stack.stored(identifier)["current_step_id"] is None
++        assert stack.intents(identifier) == []
++    finally:
++        stack.sql("DROP TRIGGER l1_abort ON workflow_outbox; DROP FUNCTION l1_abort_outbox()")
++    stack.start("results")
++    stack.start("outbox")
++    stack.start_execution(identifier)
++    stack.complete(identifier)
++
++
++def test_http_authority_refusals(stack):
++    identifier = stack.create()
++    before = stack.stored(identifier)
++    for identity, code in [("b", 404), ("unbound", 403), ("anonymous", 401)]:
++        for method, suffix in [("GET", ""), ("POST", "/start")]:
++            assert stack.request(method, f"/workflows/executions/{identifier}{suffix}", identity).status_code == code
++    assert stack.request("POST", f"/workflows/executions/{identifier}/start", "viewer").status_code == 403
++    assert stack.request("POST", "/workflows/executions", "viewer", json=stack.payload("no-viewer")).status_code == 403
++    for meta in [{"tenant_id": "tenant-b"}, {"user_id": "mallory"}, {"role": "admin"},
++                 {"policy_context": {"api_role": "admin"}}, {"mission_id": "forged"}, {"trace_id": "forged"}]:
++        payload = stack.payload("l1-forged-" + uuid4().hex)
++        payload["metadata"] = meta
++        assert stack.request("POST", "/workflows/executions", json=payload).status_code == 403
++        assert not stack.sql("SELECT 1 FROM workflow_executions WHERE execution_id=%s", (payload["execution_id"],))
++    body = stack.payload("l1-forged-body")
++    body["user_id"] = "mallory"
++    assert stack.request("POST", "/workflows/executions", json=body).status_code == 422
++    body = stack.payload("l1-forged-step")
++    body["steps"][0]["metadata"] = {"policy_context": {"api_role": "admin"}}
++    assert stack.request("POST", "/workflows/executions", json=body).status_code == 403
++    assert stack.stored(identifier) == before and stack.intents(identifier) == []
++    stack.sql("UPDATE workflow_executions SET payload=jsonb_set(jsonb_set(payload, '{metadata}', '{}'::jsonb), "
++              "'{context,metadata}', '{}'::jsonb) WHERE execution_id=%s", (identifier,))
++    assert stack.request("GET", f"/workflows/executions/{identifier}").status_code == 404
++    stack.start_execution(identifier, expected=404)
++
++
++def test_forged_requests_results_then_legitimate_retry(stack):
++    identifier = stack.create()
++    stack.start_execution(identifier)
++    original = AgentMessage.model_validate(stack.intents(identifier)[0][0])
++    baseline = stack.stored(identifier)
++    # Attacker knows legitimate message ID: rejection must not poison it.
++    for key, value in [("tenant_id", "tenant-b"), ("user_id", "mallory"),
++                       ("policy_context", {"api_role": "admin"}), ("reply_queue", "attacker.queue")]:
++        forged = original.model_copy(deep=True)
++        forged.metadata[key] = value
++        stack.publish("rkjo.platform.worker", forged)
++        wait(lambda: stack.take("rkjo.platform.worker.dlq"))
++        assert stack.stored(identifier) == baseline
++    forged = original.model_copy(deep=True)
++    forged.payload["input_data"] = {"forged": True}
++    stack.publish("rkjo.platform.worker", forged)
++    wait(lambda: stack.take("rkjo.platform.worker.dlq"))
++    assert stack.take("rkjo.workflow.results") is None  # No forged failure result.
++    # Run authentic request, capture worker's signed result before the consumer.
++    stack.publish("rkjo.platform.worker", original)
++    legitimate = wait(lambda: stack.take("rkjo.workflow.results"))
++    stack.start("results")
++    signer = ResultAuthenticator.from_env()
++    for key, value in [("tenant_id", "tenant-b"), ("workflow_step_id", "unknown"),
++                       ("user_id", "mallory")]:
++        forged = legitimate.model_copy(deep=True)
++        forged.metadata[key] = value
++        signer.sign(forged)  # Even an authenticated internal peer cannot cross authority.
++        stack.publish("rkjo.workflow.results", forged)
++        wait(lambda: stack.take("rkjo.workflow.results.dlq"))
++        assert stack.stored(identifier) == baseline
++    for key, value in [("source", "untrusted.agent"), ("target", "other.workflow")]:
++        forged = legitimate.model_copy(deep=True)
++        setattr(forged, key, value)
++        signer.sign(forged)
++        stack.publish("rkjo.workflow.results", forged)
++        wait(lambda: stack.take("rkjo.workflow.results.dlq"))
++        assert stack.stored(identifier) == baseline
++    forged = legitimate.model_copy(deep=True)
++    forged.payload["result"] = {"forged": True}  # No signing key: HMAC rejects content forgery.
++    stack.publish("rkjo.workflow.results", forged)
++    wait(lambda: stack.take("rkjo.workflow.results.dlq"))
++    assert stack.stored(identifier) == baseline
++    stack.publish("rkjo.workflow.results", legitimate)
++    stack.start("outbox")
++    stack.complete(identifier)
++
++
++def test_commit_before_ack_redelivery_and_duplicate_result(stack):
++    stack.start("results", fault=True)
++    stack.start("outbox")
++    identifier = stack.create()
++    stack.start_execution(identifier)
++    wait(lambda: (stack.dir / "ack-barrier").exists())
++    assert "first" in stack.stored(identifier)["context"]["outputs"]
++    first_request_id = stack.intents(identifier)[0][0]["message_id"]
++    assert stack.sql("SELECT count(*) FROM workflow_inbox")[0][0] >= 1
++    stack.stop("results", kill=True)  # No ACK was sent. Broker requeues same delivery.
++    stack.start("results")
++    final = stack.complete(identifier)
++    result_logs = "".join(p.read_text() for p in stack.dir.glob("results-*.log"))
++    assert "redelivered=True" in result_logs
++    # Replaying the original task after completion must not run it again.
++    original = AgentMessage.model_validate(stack.intents(identifier)[0][0])
++    assert original.message_id == first_request_id
++    stack.publish("rkjo.platform.worker", original)
++    def received_twice():
++        logs = "".join(p.read_text() for p in stack.dir.glob("worker-*.log"))
++        return logs if logs.count(f"AgentMessage '{original.message_id}' received") >= 2 else None
++    logs = wait(received_twice)
++    assert logs.count(f"processed message '{original.message_id}' successfully") == 1
++    assert stack.stored(identifier) == final
++    assert len(stack.intents(identifier)) == 2
++
++
++def test_legitimate_broker_retry_after_result_transaction_failure(stack):
++    # PostgreSQL sequences are not rolled back: fail only the first real INSERT.
++    stack.sql("""CREATE SEQUENCE l1_retry_seq;
++      CREATE FUNCTION l1_retry_inbox() RETURNS trigger LANGUAGE plpgsql AS $$
++      BEGIN
++        IF nextval('l1_retry_seq') = 1 THEN RAISE EXCEPTION 'L1 transient SQL failure'; END IF;
++        RETURN NEW;
++      END $$;
++      CREATE TRIGGER l1_retry BEFORE INSERT ON workflow_inbox
++      FOR EACH ROW EXECUTE FUNCTION l1_retry_inbox();""")
++    try:
++        stack.start("results")
++        stack.start("outbox")
++        identifier = stack.create()
++        stack.start_execution(identifier)
++        stack.complete(identifier)
++        assert stack.sql("SELECT last_value FROM l1_retry_seq")[0][0] >= 3
++        result_logs = "".join(p.read_text() for p in stack.dir.glob("results-*.log"))
++        assert "attempt 2/3" in result_logs
++        assert stack.take("rkjo.workflow.results.dlq") is None
++    finally:
++        stack.sql("DROP TRIGGER l1_retry ON workflow_inbox; DROP FUNCTION l1_retry_inbox(); DROP SEQUENCE l1_retry_seq")
+diff --git a/tests/l1/test_security_contracts.py b/tests/l1/test_security_contracts.py
+new file mode 100644
+index 0000000..07d966c
+--- /dev/null
++++ b/tests/l1/test_security_contracts.py
+@@ -0,0 +1,38 @@
++"""Library boundaries complement (and never replace) the real-process recipe."""
++from rkjo_kernel.registry.capability import AgentCapability
++from rkjo_kernel.registry.descriptor import AgentDescriptor, AgentStatus
++from rkjo_kernel.registry.discovery import AgentDiscovery
++from rkjo_kernel.registry.registry import AgentRegistry
++from rkjo_kernel.services.registry_service import RegistryService
++from rkjo_kernel.tools.descriptor import ToolDescriptor
++from rkjo_kernel.tools.invoker import ToolInvoker
++from rkjo_kernel.tools.registry import ToolRegistry
++from rkjo_kernel.tools.resolver import CapabilityToolResolver
++from rkjo_kernel.workflow.capability_tool_execution_adapter import CapabilityToolExecutionAdapter
++from rkjo_kernel.workflow.models.workflow_context import WorkflowContext
++from rkjo_kernel.workflow.models.workflow_step import WorkflowStep
++
++
++def test_tool_boundary_preserves_server_identity_over_step_metadata():
++    registry = RegistryService(AgentRegistry())
++    registry.register_agent(AgentDescriptor(
++        name="neutral.agent", display_name="Neutral", product="RKJO", queue_name="neutral",
++        status=AgentStatus.AVAILABLE, capabilities=[AgentCapability(
++            name="neutral.echo", description="Local neutral echo", tools=["neutral.echo"])]))
++    tools = ToolRegistry()
++    tools.register(ToolDescriptor(name="neutral.echo", display_name="Echo", description="Echo"),
++                   handler=lambda payload, context: context.model_dump())
++    adapter = CapabilityToolExecutionAdapter(discovery=AgentDiscovery(registry),
++        resolver=CapabilityToolResolver(tools), invoker=ToolInvoker(tools))
++    canonical = {"tenant_id": "tenant-a", "user_id": "alice", "mission_id": "Mission-A",
++                 "trace_id": "Trace-A", "request_id": "Request-A",
++                 "policy_context": {"api_role": "operator"}}
++    result = adapter.execute(
++        step=WorkflowStep(step_id="echo", name="Echo", capability_name="neutral.echo",
++                          metadata={"user_id": "mallory", "policy_context": {"api_role": "admin"}}),
++        context=WorkflowContext(metadata=canonical))
++    assert result.success
++    assert result.output["metadata"] == canonical
++    assert result.output["tenant_id"] == "tenant-a"
++    assert result.output["mission_id"] == "Mission-A"
++    assert result.output["trace_id"] == "Trace-A"
+diff --git a/tests/worker/test_worker_bootstrap.py b/tests/worker/test_worker_bootstrap.py
+index 5bbc2f3..ba196c9 100644
+--- a/tests/worker/test_worker_bootstrap.py
++++ b/tests/worker/test_worker_bootstrap.py
+@@ -77,33 +77,61 @@ def test_worker_registers_discoverable_capability(monkeypatch):
+     bus = Mock(spec=EventBus)
+     runtime = build_runtime(event_bus=bus)
+ 
+-    descriptor = runtime.registry_service.get_agent(
++    # Construction must be side-effect free: merely creating a runtime
++    # must not claim or mutate the shared agent registry.
++    assert runtime.registry_service.get_agent(
+         "rkjo.test.worker"
+-    )
++    ) is None
+ 
+-    assert descriptor is not None
+-    assert descriptor.queue_name == "rkjo.test.worker.queue"
+-    assert descriptor.has_capability("document_analysis")
++    observed = {}
+ 
+-    runtime.registry_service.update_agent_status(
+-        agent_name=descriptor.name,
+-        status=AgentStatus.AVAILABLE,
+-    )
++    def consume_agent_messages(
++        *,
++        queue_name,
++        callback,
++    ):
++        descriptor = runtime.registry_service.get_agent(
++            "rkjo.test.worker"
++        )
+ 
+-    discovery = AgentDiscovery(
+-        registry_service=runtime.registry_service
+-    )
++        assert descriptor is not None
++        assert descriptor.status == AgentStatus.AVAILABLE
++        assert descriptor.queue_name == "rkjo.test.worker.queue"
++        assert descriptor.has_capability("document_analysis")
+ 
+-    result = discovery.discover(
+-        DiscoveryCriteria(
+-            capability_name="document_analysis"
++        discovery = AgentDiscovery(
++            registry_service=runtime.registry_service
+         )
++
++        result = discovery.discover(
++            DiscoveryCriteria(
++                capability_name="document_analysis"
++            )
++        )
++
++        assert result is not None
++        assert result.agent.name == "rkjo.test.worker"
++        assert result.agent.queue_name == "rkjo.test.worker.queue"
++        assert result.capability.name == "document_analysis"
++
++        observed["available"] = True
++
++    bus.consume_agent_messages.side_effect = (
++        consume_agent_messages
++    )
++
++    runtime.start()
++
++    assert observed == {
++        "available": True
++    }
++
++    descriptor = runtime.registry_service.get_agent(
++        "rkjo.test.worker"
+     )
+ 
+-    assert result is not None
+-    assert result.agent.name == "rkjo.test.worker"
+-    assert result.agent.queue_name == "rkjo.test.worker.queue"
+-    assert result.capability.name == "document_analysis"
++    assert descriptor is not None
++    assert descriptor.status == AgentStatus.STOPPED
+ 
+ 
+ def test_main_starts_health_server_and_closes_bus(monkeypatch):
+diff --git a/tests/worker/test_workflow_result_consumer.py b/tests/worker/test_workflow_result_consumer.py
+index b9e6475..eb9c987 100644
+--- a/tests/worker/test_workflow_result_consumer.py
++++ b/tests/worker/test_workflow_result_consumer.py
+@@ -11,49 +11,20 @@ from rkjo_worker.workflow_result_consumer import (
+ )
+ 
+ 
+-def test_result_consumer_bootstraps_routable_worker(
+-    monkeypatch,
+-) -> None:
+-    monkeypatch.setenv(
+-        "RKJO_WORKER_AGENT_NAME",
+-        "rkjo.result.worker",
+-    )
+-    monkeypatch.setenv(
+-        "RKJO_WORKER_QUEUE",
+-        "rkjo.result.queue",
+-    )
+-    monkeypatch.setenv(
+-        "RKJO_WORKER_CAPABILITY",
+-        "platform_task",
+-    )
+-    monkeypatch.setenv(
+-        "RKJO_WORKFLOW_RESULT_QUEUE",
+-        "rkjo.workflow.results.test",
+-    )
+-
+-    event_bus = Mock(
+-        spec=EventBus
+-    )
+-
+-    result_queue, handler = build_result_handler(
+-        event_bus=event_bus,
+-    )
+-
+-    descriptor = (
+-        handler.router.registry_service.get_agent(
+-            "rkjo.result.worker"
+-        )
+-    )
+-
+-    assert result_queue == (
+-        "rkjo.workflow.results.test"
+-    )
+-    assert descriptor is not None
+-    assert descriptor.status == AgentStatus.AVAILABLE
+-    assert descriptor.queue_name == "rkjo.result.queue"
+-    assert descriptor.has_capability(
+-        "platform_task"
+-    )
++def test_result_consumer_uses_shared_registry_without_inventing_workers(monkeypatch):
++    from rkjo_kernel.registry.postgres_registry import PostgresAgentRegistry
++    from rkjo_kernel.registry.descriptor import AgentDescriptor
++    monkeypatch.setenv("RKJO_WORKFLOW_RESULT_SECRET", "test-only-result-secret-long-enough-123456")
++    registry = PostgresAgentRegistry(__import__('os').environ['RKJO_TEST_DATABASE_URL'])
++    registry.initialize_schema()
++    name = "rkjo.result.worker"
++    registry.register(AgentDescriptor(name=name, display_name="Test", product="RKJO",
++                                     queue_name="test.queue", status=AgentStatus.STOPPED))
++    _, handler = build_result_handler(event_bus=Mock(spec=EventBus))
++    descriptor = handler.router.registry_service.get_agent(name)
++    assert descriptor.status == AgentStatus.STOPPED
++    assert handler.authorization is not None
++    registry.unregister(name)
+ 
+ 
+ def test_consumer_rebuilds_bus_and_handler_after_failure() -> None:

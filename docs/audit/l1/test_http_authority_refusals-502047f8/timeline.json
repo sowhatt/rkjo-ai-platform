@@ -1,0 +1,221 @@
+[
+  {
+    "start": "api",
+    "pid": 73941,
+    "command": [
+      "/Users/rkjo/Projects/rkjo-ai-platform/.venv/bin/python",
+      "-m",
+      "uvicorn",
+      "rkjo_api.main:app",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "58092"
+    ]
+  },
+  {
+    "start": "worker",
+    "pid": 73942,
+    "command": [
+      "/Users/rkjo/Projects/rkjo-ai-platform/.venv/bin/python",
+      "-m",
+      "rkjo_worker.main"
+    ]
+  },
+  {
+    "http": "POST",
+    "path": "/workflows/executions",
+    "identity": "a",
+    "status": 201,
+    "body": {
+      "execution_id": "l1-8b03f48f864a49d08715d3bf583b7c3c",
+      "workflow_id": "l1-neutral",
+      "status": "pending",
+      "current_step_id": null,
+      "error": null,
+      "progress": 0.0
+    }
+  },
+  {
+    "http": "GET",
+    "path": "/workflows/executions/l1-8b03f48f864a49d08715d3bf583b7c3c",
+    "identity": "b",
+    "status": 404,
+    "body": {
+      "detail": "Workflow execution not found."
+    }
+  },
+  {
+    "http": "POST",
+    "path": "/workflows/executions/l1-8b03f48f864a49d08715d3bf583b7c3c/start",
+    "identity": "b",
+    "status": 404,
+    "body": {
+      "detail": "Workflow execution not found."
+    }
+  },
+  {
+    "http": "GET",
+    "path": "/workflows/executions/l1-8b03f48f864a49d08715d3bf583b7c3c",
+    "identity": "unbound",
+    "status": 403,
+    "body": {
+      "detail": "Tenant-bound identity required for workflows."
+    }
+  },
+  {
+    "http": "POST",
+    "path": "/workflows/executions/l1-8b03f48f864a49d08715d3bf583b7c3c/start",
+    "identity": "unbound",
+    "status": 403,
+    "body": {
+      "detail": "Tenant-bound identity required for workflows."
+    }
+  },
+  {
+    "http": "GET",
+    "path": "/workflows/executions/l1-8b03f48f864a49d08715d3bf583b7c3c",
+    "identity": "anonymous",
+    "status": 401,
+    "body": {
+      "detail": "Invalid or missing credentials."
+    }
+  },
+  {
+    "http": "POST",
+    "path": "/workflows/executions/l1-8b03f48f864a49d08715d3bf583b7c3c/start",
+    "identity": "anonymous",
+    "status": 401,
+    "body": {
+      "detail": "Invalid or missing credentials."
+    }
+  },
+  {
+    "http": "POST",
+    "path": "/workflows/executions/l1-8b03f48f864a49d08715d3bf583b7c3c/start",
+    "identity": "viewer",
+    "status": 403,
+    "body": {
+      "detail": "Insufficient permissions."
+    }
+  },
+  {
+    "http": "POST",
+    "path": "/workflows/executions",
+    "identity": "viewer",
+    "status": 403,
+    "body": {
+      "detail": "Insufficient permissions."
+    }
+  },
+  {
+    "http": "POST",
+    "path": "/workflows/executions",
+    "identity": "a",
+    "status": 403,
+    "body": {
+      "detail": "Cross-tenant workflow access is not permitted."
+    }
+  },
+  {
+    "http": "POST",
+    "path": "/workflows/executions",
+    "identity": "a",
+    "status": 403,
+    "body": {
+      "detail": "Workflow authority is server-managed."
+    }
+  },
+  {
+    "http": "POST",
+    "path": "/workflows/executions",
+    "identity": "a",
+    "status": 403,
+    "body": {
+      "detail": "Workflow authority is server-managed."
+    }
+  },
+  {
+    "http": "POST",
+    "path": "/workflows/executions",
+    "identity": "a",
+    "status": 403,
+    "body": {
+      "detail": "Workflow authority is server-managed."
+    }
+  },
+  {
+    "http": "POST",
+    "path": "/workflows/executions",
+    "identity": "a",
+    "status": 403,
+    "body": {
+      "detail": "Workflow authority is server-managed."
+    }
+  },
+  {
+    "http": "POST",
+    "path": "/workflows/executions",
+    "identity": "a",
+    "status": 403,
+    "body": {
+      "detail": "Workflow authority is server-managed."
+    }
+  },
+  {
+    "http": "POST",
+    "path": "/workflows/executions",
+    "identity": "a",
+    "status": 422,
+    "body": {
+      "detail": [
+        {
+          "type": "extra_forbidden",
+          "loc": [
+            "body",
+            "user_id"
+          ],
+          "msg": "Extra inputs are not permitted",
+          "input": "mallory"
+        }
+      ]
+    }
+  },
+  {
+    "http": "POST",
+    "path": "/workflows/executions",
+    "identity": "a",
+    "status": 403,
+    "body": {
+      "detail": "Step authority is server-managed."
+    }
+  },
+  {
+    "http": "GET",
+    "path": "/workflows/executions/l1-8b03f48f864a49d08715d3bf583b7c3c",
+    "identity": "a",
+    "status": 404,
+    "body": {
+      "detail": "Workflow execution not found."
+    }
+  },
+  {
+    "http": "POST",
+    "path": "/workflows/executions/l1-8b03f48f864a49d08715d3bf583b7c3c/start",
+    "identity": "a",
+    "status": 404,
+    "body": {
+      "detail": "Workflow execution not found."
+    }
+  },
+  {
+    "stop": "api",
+    "pid": 73941,
+    "exit": -15
+  },
+  {
+    "stop": "worker",
+    "pid": 73942,
+    "exit": 0
+  }
+]

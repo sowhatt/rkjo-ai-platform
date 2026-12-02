@@ -1,0 +1,106 @@
+[
+  {
+    "start": "api",
+    "pid": 73947,
+    "command": [
+      "/Users/rkjo/Projects/rkjo-ai-platform/.venv/bin/python",
+      "-m",
+      "uvicorn",
+      "rkjo_api.main:app",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "58169"
+    ]
+  },
+  {
+    "start": "worker",
+    "pid": 73950,
+    "command": [
+      "/Users/rkjo/Projects/rkjo-ai-platform/.venv/bin/python",
+      "-m",
+      "rkjo_worker.main"
+    ]
+  },
+  {
+    "http": "POST",
+    "path": "/workflows/executions",
+    "identity": "a",
+    "status": 201,
+    "body": {
+      "execution_id": "l1-b50496ed19624d68b97cdb95b1b06900",
+      "workflow_id": "l1-neutral",
+      "status": "pending",
+      "current_step_id": null,
+      "error": null,
+      "progress": 0.0
+    }
+  },
+  {
+    "http": "POST",
+    "path": "/workflows/executions/l1-b50496ed19624d68b97cdb95b1b06900/start",
+    "identity": "a",
+    "status": 202,
+    "body": {
+      "execution_id": "l1-b50496ed19624d68b97cdb95b1b06900",
+      "workflow_id": "l1-neutral",
+      "status": "running",
+      "step_id": "first",
+      "queue_name": "rkjo.platform.worker",
+      "message_id": "28a52999-e589-4a8e-82f2-95639b239ae0",
+      "correlation_id": "4dcd9176-8d69-47bf-a826-2d6c87599b0c"
+    }
+  },
+  {
+    "start": "results",
+    "pid": 73951,
+    "command": [
+      "/Users/rkjo/Projects/rkjo-ai-platform/.venv/bin/python",
+      "-m",
+      "rkjo_worker.workflow_result_consumer"
+    ]
+  },
+  {
+    "start": "outbox",
+    "pid": 73952,
+    "command": [
+      "/Users/rkjo/Projects/rkjo-ai-platform/.venv/bin/python",
+      "-m",
+      "rkjo_worker.outbox_worker"
+    ]
+  },
+  {
+    "http": "GET",
+    "path": "/workflows/executions/l1-b50496ed19624d68b97cdb95b1b06900",
+    "identity": "a",
+    "status": 200,
+    "body": {
+      "execution_id": "l1-b50496ed19624d68b97cdb95b1b06900",
+      "workflow_id": "l1-neutral",
+      "status": "completed",
+      "current_step_id": null,
+      "error": null,
+      "progress": 1.0
+    }
+  },
+  {
+    "stop": "api",
+    "pid": 73947,
+    "exit": -15
+  },
+  {
+    "stop": "worker",
+    "pid": 73950,
+    "exit": 0
+  },
+  {
+    "stop": "results",
+    "pid": 73951,
+    "exit": 0
+  },
+  {
+    "stop": "outbox",
+    "pid": 73952,
+    "exit": 0
+  }
+]
