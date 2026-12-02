@@ -78,6 +78,30 @@ boîte de réception de l'app TikTok : on choisit la musique et on publie depuis
 le téléphone. `DIRECT_POST` publie directement, mais tant que l'app n'a pas
 passé l'audit TikTok, les posts restent privés (`SELF_ONLY`).
 
+## Jumeau numérique vidéo (HeyGen)
+
+Pour chaque brouillon TikTok, l'avatar numérique du présentateur lit le
+`video_script` (30 à 45 s) en vidéo verticale 1080x1920. La vidéo remplace le
+carrousel photo à la publication ; si le rendu échoue, les photos restent.
+
+1. Dans HeyGen, créer son **Digital Twin** : environ 2 minutes de vidéo face
+   caméra, parole naturelle, bonne lumière, plus la vidéo de consentement
+   demandée par HeyGen. Créer aussi le clone de voix.
+2. Variables : `RKJO_HEYGEN_API_KEY`, `RKJO_HEYGEN_AVATAR_ID`,
+   `RKJO_HEYGEN_VOICE_ID`.
+3. Le rendu démarre à la création du brouillon TikTok. `scripts/newsroom_digest.py`
+   attend les vidéos (`--video-wait 20` minutes) ; sinon
+   `POST /newsroom/drafts/{id}/video/refresh` (operator) récupère la vidéo, et
+   `POST /newsroom/drafts/{id}/video` relance un rendu.
+4. Un brouillon dont la vidéo est en cours de rendu ne peut pas être publié.
+
+Étiquette IA : la légende de chaque vidéo d'avatar contient
+`RKJO_NEWSROOM_AI_DISCLOSURE` (« Vidéo générée par IA… » par défaut). En
+`DIRECT_POST`, TikTok reçoit `is_aigc: true`. En `MEDIA_UPLOAD`, la vidéo
+arrive dans la boîte de l'app TikTok sans légende : coller la légende et
+activer « Contenu généré par IA » avant de publier. Sur Facebook, activer
+l'étiquette IA de Meta si l'interface la propose.
+
 ## Règles éditoriales
 
 Les consignes de l'agent (`rkjo_newsroom/agents.py`) imposent : sources citées
@@ -92,7 +116,8 @@ informations en ligne : la validation humaine reste obligatoire.
 - Les flux RSS des médias n'ont pas été testés en réel depuis l'environnement
   de développement (réseau fermé) : un média dont le flux échoue est signalé
   dans `errors` sans bloquer les autres.
-- Pas encore de vidéo générée : TikTok reçoit un carrousel photo, et un
-  `video_script` de 30 à 45 s est fourni pour tourner face caméra.
+- L'intégration HeyGen est testée contre des réponses simulées, pas encore
+  contre l'API réelle (pas de clé). La mention IA n'est pas incrustée dans
+  l'image de la vidéo, seulement dans la légende.
 - Le refresh token TikTok peut changer à chaque rafraîchissement ; le nouveau
   n'est gardé qu'en mémoire du processus.

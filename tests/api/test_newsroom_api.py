@@ -93,3 +93,13 @@ def test_missing_credentials_is_explicit(newsroom):
     )
     response = client.post(f"/newsroom/drafts/{tiktok.draft_id}/approve", headers=ADMIN)
     assert response.status_code == 412 and "tiktok" in response.json()["detail"].lower()
+
+
+def test_video_routes_need_operator_and_a_provider(newsroom):
+    client, _, draft, _ = newsroom
+    url = f"/newsroom/drafts/{draft.draft_id}/video"
+    assert client.post(url, headers=VIEWER).status_code == 403
+    response = client.post(url, headers=OPERATOR)
+    assert response.status_code == 412 and "HEYGEN" in response.json()["detail"]
+    refreshed = client.post(url + "/refresh", headers=OPERATOR)
+    assert refreshed.status_code == 200 and refreshed.json()["video_url"] is None

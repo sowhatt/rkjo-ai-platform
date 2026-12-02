@@ -8,6 +8,7 @@ from typing import Any
 from rkjo_newsroom.drafts import DraftStatus, DraftStore, Platform, Slide, SocialDraft
 from rkjo_newsroom.publishers import Publisher, PublisherNotConfigured, PublishError
 from rkjo_newsroom.sources import NewsSource, is_allowed_url
+from rkjo_newsroom.video import DEFAULT_AI_DISCLOSURE, VideoRenderer, download_video
 from rkjo_newsroom.visuals import MediaStore, render_carousel
 
 LIMITS = {
@@ -34,7 +35,13 @@ class NewsroomService:
         sources: tuple[NewsSource, ...],
         publishers: dict[Platform, Publisher] | None = None,
         brand: str | None = None,
+        video_renderer: VideoRenderer | None = None,
+        video_downloader=download_video,
+        ai_disclosure: str | None = None,
     ) -> None:
+        self.video_renderer = video_renderer
+        self.video_downloader = video_downloader
+        self.ai_disclosure = ai_disclosure or os.getenv("RKJO_NEWSROOM_AI_DISCLOSURE", DEFAULT_AI_DISCLOSURE)
         self.store = store
         self.media = media
         self.sources = sources
@@ -84,7 +91,10 @@ class NewsroomService:
         if len(draft.caption()) > max_chars:
             raise ValueError(f"Caption is {len(draft.caption())} characters; {platform.value} allows {max_chars}.")
         names = tuple(self.media.put(card) for card in self._render(draft))
-        return self.store.save(draft.evolve(media_names=names))
+        saved = self.store.save(draft.evolve(media_names=names, ai_disclosure=self.ai_disclosure))
+        if self.video_renderer is not None and saved.video_script and saved.platform == Platform.TIKTOK:
+            saved = self.request_video(saved.draft_id, tenant_id=tenant_id)
+        return saved
 
     def _render(self, draft: SocialDraft) -> list[bytes]:
         media_names = sorted({s.name for s in self.sources if any(is_allowed_url(u, (s,)) for u in draft.source_urls)})
@@ -119,6 +129,45 @@ class NewsroomService:
             raise ValueError("Caption too long for this platform.")
         return self.store.save(updated)
 
+    # ------------------------------------------------------- twin video
+    def request_video(self, draft_id: str, *, tenant_id: str) -> SocialDraft:
+        """Ask the avatar provider to render the draft's video_script."""
+        draft = self._pending(draft_id, tenant_id)
+        if self.video_renderer is None:
+            raise PublisherNotConfigured("No video avatar provider configured (RKJO_HEYGEN_API_KEY).")
+        if not draft.video_script:
+            raise ValueError("This draft has no video script.")
+        if draft.video_status == "rendering":
+            return draft
+        try:
+            job_id = self.video_renderer.start(script=draft.video_script, title=draft.topic)
+        except Exception as exc:  # the draft stays usable with its photos
+            return self.store.save(draft.evolve(video_status="failed", video_error=str(exc)[:500]))
+        return self.store.save(draft.evolve(video_status="rendering", video_job_id=job_id, video_error=None))
+
+    def refresh_video(self, draft_id: str, *, tenant_id: str) -> SocialDraft:
+        """Poll the provider; store the video once it is ready."""
+        draft = self.get(draft_id, tenant_id=tenant_id)
+        if draft.video_status != "rendering" or not draft.video_job_id or self.video_renderer is None:
+            return draft
+        try:
+            job = self.video_renderer.status(draft.video_job_id)
+            if job.status == "ready" and job.url:
+                name = self.media.put(self.video_downloader(job.url), "mp4")
+                return self.store.save(draft.evolve(video_status="ready", video_name=name, video_error=None))
+            if job.status == "failed":
+                return self.store.save(draft.evolve(video_status="failed", video_error=job.error))
+        except Exception as exc:
+            return self.store.save(draft.evolve(video_status="failed", video_error=str(exc)[:500]))
+        return draft
+
+    def refresh_pending_videos(self, *, tenant_id: str) -> list[SocialDraft]:
+        return [
+            self.refresh_video(d.draft_id, tenant_id=tenant_id)
+            for d in self.store.list(tenant_id=tenant_id, status=DraftStatus.PENDING_REVIEW, limit=200)
+            if d.video_status == "rendering"
+        ]
+
     def reject(self, draft_id: str, *, tenant_id: str, decided_by: str, reason: str | None = None) -> SocialDraft:
         draft = self._pending(draft_id, tenant_id)
         return self.store.save(draft.evolve(status=DraftStatus.REJECTED, decided_by=decided_by, decision_reason=reason))
@@ -129,10 +178,16 @@ class NewsroomService:
         publisher = self.publishers.get(draft.platform)
         if publisher is None:
             raise PublisherNotConfigured(f"No {draft.platform.value} credentials configured.")
-        images = [self.media.get(name) for name in draft.media_names]
+        if draft.video_status == "rendering":
+            raise DraftStateError("The avatar video is still rendering; refresh it before approving.")
+        if draft.has_video:
+            names = [draft.video_name]  # the video replaces the photo cards
+        else:
+            names = list(draft.media_names)
+        images = [self.media.get(name) for name in names]
         if any(i is None for i in images):
-            raise DraftStateError("Draft visuals are missing from the media store.")
-        urls = [u for u in (self.media.public_url(n) for n in draft.media_names) if u]
+            raise DraftStateError("Draft media are missing from the media store.")
+        urls = [u for u in (self.media.public_url(n) for n in names) if u]
         draft = self.store.save(draft.evolve(status=DraftStatus.PUBLISHING, decided_by=decided_by))
         try:
             external_id = publisher.publish(draft, images, urls)  # type: ignore[arg-type]

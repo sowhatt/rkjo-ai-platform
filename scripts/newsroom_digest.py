@@ -23,6 +23,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tenant", default=os.getenv("RKJO_NEWSROOM_TENANT", ""))
     parser.add_argument("--hours", type=int, default=24)
     parser.add_argument("--topics", type=int, default=4)
+    parser.add_argument("--video-wait", type=int, default=20, help="Minutes to wait for avatar videos (0 = don't wait).")
     parser.add_argument("--focus", default="", help="Optional theme, e.g. 'économie' or 'sport'.")
     args = parser.parse_args(argv)
     if not args.tenant:
@@ -48,9 +49,26 @@ def main(argv: list[str] | None = None) -> int:
             context=ExecutionContext(mission_id=f"newsroom-{uuid4()}", tenant_id=args.tenant, user_id="newsroom-cron"),
             metadata={"requested_by": "newsroom-cron"},
         )
-    print(json.dumps({"status": result.status, "run_id": result.run_id, "output": result.output,
+    videos = _wait_for_videos(args.tenant, minutes=args.video_wait) if result.succeeded else []
+    print(json.dumps({"status": result.status, "videos": videos, "run_id": result.run_id, "output": result.output,
                       "error": result.error, "usage": result.usage}, ensure_ascii=False, indent=2))
     return 0 if result.succeeded else 1
+
+
+def _wait_for_videos(tenant: str, *, minutes: int) -> list[dict]:
+    """Poll the avatar provider so the videos are ready when the human reviews."""
+    import time
+
+    from rkjo_newsroom.agents import build_newsroom
+
+    database_url = os.getenv("RKJO_DATABASE_URL") or os.getenv("DATABASE_URL")
+    _, service = build_newsroom(database_url)
+    deadline = time.monotonic() + minutes * 60
+    drafts = service.refresh_pending_videos(tenant_id=tenant)
+    while any(d.video_status == "rendering" for d in drafts) and time.monotonic() < deadline:
+        time.sleep(30)
+        drafts = service.refresh_pending_videos(tenant_id=tenant)
+    return [{"draft_id": d.draft_id, "video_status": d.video_status, "error": d.video_error} for d in drafts]
 
 
 if __name__ == "__main__":

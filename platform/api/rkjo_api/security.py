@@ -263,7 +263,9 @@ def required_role_for_request(
     if path == "/newsroom" or path.startswith("/newsroom/"):
         if normalized_method == "GET":
             return ApiRole.VIEWER
-        if normalized_method == "PATCH" or (normalized_method == "POST" and path.endswith("/reject")):
+        if normalized_method == "PATCH" or (
+            normalized_method == "POST" and path.endswith(("/reject", "/video", "/video/refresh"))
+        ):
             return ApiRole.OPERATOR
         return ApiRole.ADMIN
 

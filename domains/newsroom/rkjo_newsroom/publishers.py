@@ -76,6 +76,13 @@ class FacebookPagePublisher:
 
     def publish(self, draft: SocialDraft, images: list[bytes], image_urls: list[str]) -> str:
         message = draft.caption()
+        if draft.has_video:
+            response = self.client.post(
+                f"{self.base.replace('graph.', 'graph-video.')}/{self.page_id}/videos",
+                data={"access_token": self.page_token, "description": message, "title": draft.topic[:250]},
+                files={"source": ("twin.mp4", images[0], "video/mp4")},
+            )
+            return str(_check(response, "Facebook video upload")["id"])
         if len(images) == 1:
             body = self._upload_photo(images[0], published=True, caption=message)
             return str(body.get("post_id") or body["id"])
@@ -128,11 +135,38 @@ class TikTokPhotoPublisher:
             self.refresh_token = body.get("refresh_token") or self.refresh_token
         return str(self.access_token)
 
+    def _publish_video(self, draft: SocialDraft, video_url: str) -> str:
+        source = {"source": "PULL_FROM_URL", "video_url": video_url}
+        if self.post_mode == "MEDIA_UPLOAD":
+            # Lands in the app inbox; the caption is pasted there before posting.
+            url, payload = f"{self.API}/post/publish/inbox/video/init/", {"source_info": source}
+        else:
+            url = f"{self.API}/post/publish/video/init/"
+            payload = {
+                "post_info": {
+                    "title": draft.caption()[:2200],
+                    "privacy_level": os.getenv("RKJO_TIKTOK_PRIVACY_LEVEL", "SELF_ONLY"),
+                    "is_aigc": True,
+                },
+                "source_info": source,
+            }
+        body = _check(
+            self.client.post(
+                url,
+                headers={"Authorization": f"Bearer {self._token()}", "Content-Type": "application/json; charset=UTF-8"},
+                json=payload,
+            ),
+            "TikTok video post",
+        )
+        return str(body["data"]["publish_id"])
+
     def publish(self, draft: SocialDraft, images: list[bytes], image_urls: list[str]) -> str:
         if not image_urls or len(image_urls) != len(images):
             raise PublisherNotConfigured(
                 "TikTok pulls photos from a public URL: set RKJO_NEWSROOM_MEDIA_BASE_URL on a verified domain."
             )
+        if draft.has_video:
+            return self._publish_video(draft, image_urls[0])
         post_info = {"title": draft.topic[:90], "description": draft.caption()[:4000], "auto_add_music": True}
         if self.post_mode == "DIRECT_POST":
             post_info.update({"privacy_level": os.getenv("RKJO_TIKTOK_PRIVACY_LEVEL", "SELF_ONLY"), "disable_comment": False})

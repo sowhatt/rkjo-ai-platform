@@ -48,6 +48,7 @@ class DraftDecisionRequest(BaseModel):
 def _public(draft, service) -> dict[str, Any]:
     data = draft.to_dict()
     data["media_urls"] = [f"/public/newsroom-media/{name}" for name in draft.media_names]
+    data["video_url"] = f"/public/newsroom-media/{draft.video_name}" if draft.video_name else None
     return data
 
 
@@ -111,6 +112,17 @@ def retry_draft(draft_id: str, identity: AuthenticatedIdentity = Depends(require
     return _public(_call(service.retry, draft_id, tenant_id=identity.tenant_id, decided_by=identity.subject), service)
 
 
+@router.post("/drafts/{draft_id}/video")
+def request_video(draft_id: str, identity: AuthenticatedIdentity = Depends(require_workflow_identity), service=Depends(get_newsroom_service)):
+    """(Re)start the digital-twin video for this draft."""
+    return _public(_call(service.request_video, draft_id, tenant_id=identity.tenant_id), service)
+
+
+@router.post("/drafts/{draft_id}/video/refresh")
+def refresh_video(draft_id: str, identity: AuthenticatedIdentity = Depends(require_workflow_identity), service=Depends(get_newsroom_service)):
+    return _public(_call(service.refresh_video, draft_id, tenant_id=identity.tenant_id), service)
+
+
 @router.post("/drafts/{draft_id}/reject")
 def reject_draft(
     draft_id: str,
@@ -127,4 +139,6 @@ def get_media(name: str, service=Depends(get_newsroom_service)) -> Response:
     content = service.media.get(name)
     if content is None:
         raise HTTPException(status_code=404, detail="Not found.")
-    return Response(content=content, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=86400"})
+    from rkjo_newsroom.visuals import media_type
+
+    return Response(content=content, media_type=media_type(name), headers={"Cache-Control": "public, max-age=86400"})

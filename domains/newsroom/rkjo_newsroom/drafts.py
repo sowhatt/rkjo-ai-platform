@@ -50,6 +50,12 @@ class SocialDraft:
     video_script: str | None = None
     verification_note: str | None = None
     media_names: tuple[str, ...] = ()
+    # Digital-twin video (avatar reading video_script). None when not requested.
+    video_status: str | None = None  # rendering | ready | failed
+    video_job_id: str | None = None
+    video_name: str | None = None
+    video_error: str | None = None
+    ai_disclosure: str | None = None
     draft_id: str = field(default_factory=lambda: uuid4().hex)
     status: DraftStatus = DraftStatus.PENDING_REVIEW
     created_by: str | None = None
@@ -69,9 +75,15 @@ class SocialDraft:
         if not self.source_urls:
             raise ValueError("A draft must cite at least one source.")
 
+    @property
+    def has_video(self) -> bool:
+        return self.video_status == "ready" and bool(self.video_name)
+
     def caption(self) -> str:
         """The exact text sent to the platform: body, hashtags, then sources."""
         parts = [self.text.strip()]
+        if self.has_video and self.ai_disclosure:
+            parts.append(self.ai_disclosure.strip())
         if self.hashtags:
             parts.append(" ".join(h if h.startswith("#") else f"#{h}" for h in self.hashtags))
         parts.append("Sources : " + " · ".join(self.source_urls))

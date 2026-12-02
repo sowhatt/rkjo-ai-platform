@@ -54,7 +54,9 @@ Formats :
 - TikTok : un carrousel de 3 à 5 slides verticales. Slide 1 = titre choc mais exact
   (heading court, 1 ou 2 lignes), slides suivantes = 2 ou 3 points clés courts chacune,
   dernière slide = « À retenir ». Légende (text) de 150 à 400 caractères.
-  Ajoute un video_script de 30 à 45 secondes (lecture face caméra) pour TikTok.
+  Ajoute un video_script de 30 à 45 secondes pour TikTok (80 à 120 mots) : il est lu par
+  l'avatar numérique du présentateur, à la première personne, en phrases courtes faciles à
+  dire, sans emoji ni hashtag, et se termine par « Sources : » suivi des noms des médias.
 - 3 à 6 hashtags pertinents, par exemple #Bénin #ActuBénin #Cotonou + le thème.
 - Les sources sont ajoutées automatiquement à la fin de la légende : ne les répète pas dans text.
 """
@@ -165,7 +167,11 @@ def build_newsroom(database_url: str | None = None) -> tuple[NewsCollector, News
         media: Any = PostgresMediaStore(connect, base_url)
     else:
         store, media = InMemoryDraftStore(), InMemoryMediaStore(base_url)
-    service = NewsroomService(store=store, media=media, sources=sources, publishers=publishers_from_env())
+    from rkjo_newsroom.video import renderer_from_env
+
+    service = NewsroomService(
+        store=store, media=media, sources=sources, publishers=publishers_from_env(), video_renderer=renderer_from_env()
+    )
     return NewsCollector(sources), service
 
 

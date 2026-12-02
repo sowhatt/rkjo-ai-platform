@@ -25,7 +25,8 @@ _FONT_CANDIDATES = (
     "/usr/share/fonts/dejavu/DejaVuSans-Bold.ttf",
     "/Library/Fonts/Arial Bold.ttf",
 )
-_MEDIA_NAME = re.compile(r"^[0-9a-f]{32}\.jpg$")
+_MEDIA_NAME = re.compile(r"^[0-9a-f]{32}\.(jpg|mp4)$")
+MEDIA_TYPES = {"jpg": "image/jpeg", "mp4": "video/mp4"}
 
 
 def _font(size: int):
@@ -124,9 +125,19 @@ def render_carousel(slides: tuple[Slide, ...], *, platform: Platform, brand: str
 
 # ------------------------------------------------------------------ media
 class MediaStore(Protocol):
-    def put(self, content: bytes) -> str: ...
+    def put(self, content: bytes, extension: str = "jpg") -> str: ...
     def get(self, name: str) -> bytes | None: ...
     def public_url(self, name: str) -> str | None: ...
+
+
+def _new_name(extension: str) -> str:
+    if extension not in MEDIA_TYPES:
+        raise ValueError(f"Unsupported media type '{extension}'.")
+    return f"{uuid4().hex}.{extension}"
+
+
+def media_type(name: str) -> str:
+    return MEDIA_TYPES[name.rsplit(".", 1)[-1]]
 
 
 def valid_media_name(name: str) -> bool:
@@ -138,8 +149,8 @@ class InMemoryMediaStore:
         self.items: dict[str, bytes] = {}
         self.base_url = base_url
 
-    def put(self, content: bytes) -> str:
-        name = f"{uuid4().hex}.jpg"
+    def put(self, content: bytes, extension: str = "jpg") -> str:
+        name = _new_name(extension)
         self.items[name] = content
         return name
 
@@ -158,8 +169,8 @@ class FileMediaStore(InMemoryMediaStore):
         self.directory = Path(directory)
         self.directory.mkdir(parents=True, exist_ok=True)
 
-    def put(self, content: bytes) -> str:
-        name = f"{uuid4().hex}.jpg"
+    def put(self, content: bytes, extension: str = "jpg") -> str:
+        name = _new_name(extension)
         (self.directory / name).write_bytes(content)
         return name
 
@@ -184,8 +195,8 @@ class PostgresMediaStore(InMemoryMediaStore):
                     " created_at TIMESTAMPTZ NOT NULL DEFAULT now())"
                 )
 
-    def put(self, content: bytes) -> str:
-        name = f"{uuid4().hex}.jpg"
+    def put(self, content: bytes, extension: str = "jpg") -> str:
+        name = _new_name(extension)
         with self._connect() as conn:
             conn.execute("INSERT INTO rkjo_newsroom_media (name, content) VALUES (%s, %s)", (name, content))
         return name
