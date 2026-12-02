@@ -27,6 +27,7 @@ from rkjo_api.education import (
 )
 from rkjo_api.omnichannel import router as omnichannel_router
 from rkjo_api.agents import router as agents_router
+from rkjo_api.newsroom import public_router as newsroom_media_router, router as newsroom_router
 from rkjo_api.omnichannel_internal import router as omnichannel_internal_router
 from rkjo_api.v1.docs import install_v1_docs
 from rkjo_api.v1.router import router as v1_router
@@ -84,6 +85,8 @@ app.include_router(
 )
 app.include_router(omnichannel_router)
 app.include_router(agents_router)
+app.include_router(newsroom_router)
+app.include_router(newsroom_media_router)
 app.include_router(omnichannel_internal_router)
 app.include_router(v1_router)
 install_v1_docs(app)

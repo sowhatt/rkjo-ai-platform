@@ -3,13 +3,14 @@ FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1
-ENV PYTHONPATH=/app/domains/education:/app/platform/kernel:/app/platform/api:/app/platform/worker
+ENV PYTHONPATH=/app/domains/education:/app/domains/newsroom:/app/platform/kernel:/app/platform/api:/app/platform/worker
 
 WORKDIR /app
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         curl \
+        fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 
 # requirements-prod.lock pins every package (with hashes) to the versions the
@@ -24,7 +25,9 @@ RUN pip install --no-cache-dir --require-hashes \
 
 COPY platform ./platform
 COPY domains/education ./domains/education
+COPY domains/newsroom ./domains/newsroom
 COPY scripts/rkjo_apps.py ./scripts/rkjo_apps.py
+COPY scripts/newsroom_digest.py ./scripts/newsroom_digest.py
 COPY deploy/docker-entrypoint.sh /usr/local/bin/rkjo-entrypoint
 
 RUN useradd --create-home --uid 10001 rkjo \
