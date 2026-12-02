@@ -9,7 +9,8 @@ Environment:
 - ``RKJO_AGENT_RAG_TOOL`` = ``true`` to give agents the tenant-scoped
   ``search_documents`` tool (default ``true``)
 - ``RKJO_AGENT_DOMAINS`` = comma-separated domain packages whose agents are
-  added (default ``education``; empty to disable)
+  added (default ``education``; ``education,newsroom`` adds the
+  ``benin_news_editor`` agent; empty to disable)
 - ``RKJO_AGENT_PRICING`` = JSON ``{"model": [input_per_M, output_per_M]}``
   to report a cost per run
 """
@@ -33,7 +34,10 @@ from rkjo_kernel.tools.approval_postgres import PostgresToolApprovalStore
 logger = logging.getLogger("rkjo.harness")
 
 CatalogHook = Callable[..., None]  # hook(catalog, *, database_url, search_service)
-DOMAIN_HOOKS = {"education": "rkjo_education.agents:catalog_hook"}
+DOMAIN_HOOKS = {
+    "education": "rkjo_education.agents:catalog_hook",
+    "newsroom": "rkjo_newsroom.agents:catalog_hook",
+}
 _catalog_hooks: list[CatalogHook] = []
 
 

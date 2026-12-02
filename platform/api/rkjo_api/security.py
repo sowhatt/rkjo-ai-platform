@@ -33,6 +33,7 @@ PROTECTED_PATH_PREFIXES = (
     "/omnichannel",
     "/internal/omnichannel",
     "/agents",
+    "/newsroom",
     "/v1",
 )
 
@@ -256,6 +257,15 @@ def required_role_for_request(
             return ApiRole.VIEWER
         if normalized_method == "POST":
             return ApiRole.OPERATOR
+
+    # Newsroom drafts: anyone in the tenant can read, operators can edit or
+    # reject, publishing (approve/retry) goes out to social networks: admin.
+    if path == "/newsroom" or path.startswith("/newsroom/"):
+        if normalized_method == "GET":
+            return ApiRole.VIEWER
+        if normalized_method == "PATCH" or (normalized_method == "POST" and path.endswith("/reject")):
+            return ApiRole.OPERATOR
+        return ApiRole.ADMIN
 
     if path.startswith("/omnichannel"):
         if normalized_method == "GET":
