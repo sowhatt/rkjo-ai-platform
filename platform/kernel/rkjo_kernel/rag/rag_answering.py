@@ -34,8 +34,12 @@ class RAGAnsweringService:
         context_builder: CitationContextBuilder | None = None,
         observer: RAGObserver | None = None,
         preflight=None,
+        require_execution_context: bool = False,
     ) -> None:
         self.preflight = preflight
+        # Strict mode for sensitive verticals (health): refuse any retrieval
+        # that carries no tenant context, instead of searching unscoped.
+        self.require_execution_context = require_execution_context
         self.execution_context = None
         self.search_service = search_service
         self.generator = generator
@@ -54,6 +58,8 @@ class RAGAnsweringService:
         execution_context: ExecutionContext | None = None,
     ) -> RAGAnswer:
         execution_context = execution_context or self.execution_context
+        if execution_context is None and self.require_execution_context:
+            raise ValueError("Execution context required for retrieval.")
         if execution_context is not None:
             tenant = execution_context.tenant_id
             if not tenant:
