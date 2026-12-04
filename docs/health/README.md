@@ -5,9 +5,9 @@ clinically or legally, and no real patient data may be loaded.
 
 ## Layout
 
-`domains/health/rkjo_health/`: `patient` (isolation done), `consent`,
-`medical_safety`, `medical_knowledge`, `data_protection`, `audit`
-(documented stubs, see the sprint backlog S1-03 to S1-09).
+`domains/health/rkjo_health/`: `patient` (isolation done), `consent` (engine
+v0 done, S1-03), `medical_safety`, `medical_knowledge`, `data_protection`,
+`audit` (documented stubs, sprint backlog S1-05 to S1-09).
 
 ## Isolation (S1-04)
 
@@ -17,6 +17,26 @@ clinically or legally, and no real patient data may be loaded.
   tenant (and optionally patient) context with transaction-local settings.
 - `tests/health/test_rls_isolation.py`: negative tests, including a guard that
   fails if any `health_*` table lacks forced RLS and a policy.
+
+## Consent (S1-03)
+
+- `migrations/002_health_consent.sql`: policies per tenant and purpose
+  (`context_access`, `personalization`), consents, and a minimal audit table.
+- `rkjo_health.consent.engine`: `grant_consent`, `revoke_consent`,
+  `require_consent` (audited, raises `ConsentRequired`), and
+  `has_consent_in_scope` (read-only, to check consent and read data in one
+  transaction).
+- Valid only for the current effective policy version: a new version means the
+  patient must consent again. Revocation keeps history; a revoked consent can
+  never be reactivated.
+- The application role cannot delete consents, rewrite them (only `revoked_at`
+  is updatable) or modify the audit, and cannot write policies. Row level
+  security and SQL grants overlap, and `tests/health/test_consent.py` checks
+  each layer on its own.
+- Audit rows hold identifiers, purpose, version and outcome, never text.
+- This design deliberately does not reuse `security/authority.py`: that module
+  is an operator-only interface for `user`/`api` grants and takes a global
+  exclusive lock on revocation.
 
 ## Rules for contributors
 
@@ -33,7 +53,12 @@ clinically or legally, and no real patient data may be loaded.
 
 ## Known limits
 
-- Emergency rules, consent, PII detection and the egress guard do not exist yet.
+- Emergency rules, PII detection and the egress guard do not exist yet.
+- No HTTP endpoints for consent: they need a mapping from the authenticated
+  user to a patient, which is not designed yet. Until then nothing prevents a
+  caller from claiming any `patient_id`, so the engine must not be exposed.
+- Policy texts are stored as a hash only; publishing policies is an operator
+  task (no admin tooling yet). No withdrawal of dependent data or erasure.
 - `RAGAnsweringService(require_execution_context=True)` refuses retrieval
   without a tenant context. It is opt-in and not yet wired into a health
   composition (planned with the end-to-end pipeline, S1-08).

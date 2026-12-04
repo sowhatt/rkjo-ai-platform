@@ -5,39 +5,12 @@ BYPASSRLS), because superusers and BYPASSRLS roles ignore row level security
 and would make every assertion below pass for the wrong reason.
 """
 
-import os
 import uuid
 
 import psycopg
 import pytest
 
-from rkjo_health.rls import (
-    APP_ROLE,
-    apply_migrations,
-    scoped_transaction,
-)
-
-DATABASE_URL = (
-    os.getenv("RKJO_TEST_DATABASE_URL")
-    or os.getenv("RKJO_DATABASE_URL")
-    or "postgresql://rkjo:rkjo_password@localhost:5432/rkjo_test"
-)
-
-
-@pytest.fixture(scope="module")
-def admin_url():
-    try:
-        with psycopg.connect(DATABASE_URL) as connection:
-            connection.execute("SELECT 1")
-    except psycopg.OperationalError:
-        if os.getenv("RKJO_REQUIRE_DB_TESTS") == "1":
-            pytest.fail("PostgreSQL required but unavailable.")
-        pytest.skip("PostgreSQL is unavailable.")
-
-    with psycopg.connect(DATABASE_URL, autocommit=True) as admin:
-        apply_migrations(admin)
-    return DATABASE_URL
-
+from rkjo_health.rls import APP_ROLE, scoped_transaction
 
 @pytest.fixture()
 def tenants(admin_url):
