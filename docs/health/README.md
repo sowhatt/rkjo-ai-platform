@@ -64,3 +64,26 @@ v0 done, S1-03), `medical_safety`, `medical_knowledge`, `data_protection`,
   composition (planned with the end-to-end pipeline, S1-08).
 - Set `RKJO_REQUIRE_DB_TESTS=1` in CI so the RLS tests fail instead of
   skipping when PostgreSQL is unreachable.
+
+## Data protection gateway v0 (S1-06)
+
+`rkjo_health.data_protection`:
+
+- `pii.py`: detects emails, IBAN, NIR, FR/Benin phones, dates, street addresses,
+  name cues (Dr, Mme, "je m'appelle"...), IPv4 and any run of 9+ digits (doubt
+  rule). Text is NFKC-normalized and zero-width characters are stripped first.
+  Findings carry kind and position only, never the value.
+- `egress.py`: `EgressGuard` is the only way text may go to an external provider.
+  Deny by default; needs a `ProviderPolicy` for (tenant, provider), an allowed
+  content class (`public`, `user_text`), PII-free text (or `pii_mode="pseudonymize"`,
+  verified a second time) and a successful audit write *before* the send.
+  Blocking returns `FALLBACK_MESSAGE`; any detector or audit failure blocks.
+  The transport is injected: no network library may be imported in this domain
+  (enforced by an AST test).
+- `db_sink.py` + migration `003`: audit rows hold enumerated codes only
+  (`provider` slug, `content_class`, `reason_code`), enforced by CHECK constraints.
+
+Known limits: regex detection is not a guarantee (unusual names without a cue,
+free-form addresses, health details themselves are not detected); it is a first
+barrier next to the default-deny policy. Not yet wired to the RAG/LLM path (S1-08).
+Policies are in-memory objects: no storage or admin interface yet.

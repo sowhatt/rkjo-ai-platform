@@ -353,6 +353,10 @@ def test_audit_table_has_no_free_text_columns(world):
         "policy_version",
         "outcome",
         "occurred_at",
+        # Added by migration 003: enumerated codes only (CHECK constraints).
+        "provider",
+        "content_class",
+        "reason_code",
     }
 
 
