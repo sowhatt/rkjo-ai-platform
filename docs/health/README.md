@@ -62,7 +62,7 @@ v0 done, S1-03), `medical_safety`, `medical_knowledge`, `data_protection`,
 - `RAGAnsweringService(require_execution_context=True)` refuses retrieval
   without a tenant context. It is opt-in and not yet wired into a health
   composition (planned with the end-to-end pipeline, S1-08).
-- Set `RKJO_REQUIRE_DB_TESTS=1` in CI so the RLS tests fail instead of
+- CI runs `tests/health` with `RKJO_REQUIRE_DB_TESTS=1` (dedicated step), so the RLS tests fail instead of
   skipping when PostgreSQL is unreachable.
 
 ## Data protection gateway v0 (S1-06)

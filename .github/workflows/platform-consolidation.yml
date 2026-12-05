@@ -49,6 +49,10 @@ jobs:
       - name: Verify installed kernel outside repository
         working-directory: /tmp
         run: python -c "import rkjo_kernel.harness, rkjo_kernel.tools, rkjo_kernel.voice, rkjo_kernel.omnichannel; from importlib.resources import files; assert files('rkjo_kernel.security').joinpath('migrations/001_principal_authority.sql').read_text().startswith('--')"
+      - name: Health domain tests (database required, never skipped)
+        env:
+          RKJO_REQUIRE_DB_TESTS: "1"
+        run: python -m pytest tests/health -q -p no:cacheprovider
       - name: Run locked regression suite on dedicated CI services
         run: |
           mkdir -p .test-results
