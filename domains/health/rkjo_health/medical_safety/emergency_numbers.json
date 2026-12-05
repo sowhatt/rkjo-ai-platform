@@ -1,0 +1,29 @@
+{
+  "countries": [
+    {
+      "code": "FR",
+      "verified": true,
+      "emergency": ["15", "112"],
+      "suicide_line": "3114",
+      "sources": [
+        "https://www.service-public.gouv.fr/particuliers/vosdroits/F33954",
+        "https://www.sante.fr/que-faire-et-qui-sadresser-face-une-crise-suicidaire"
+      ],
+      "verified_on": "2026-12-05",
+      "review_after": "2027-06-05",
+      "note": "15 SAMU, 112 numero europeen, 3114 prevention du suicide."
+    },
+    {
+      "code": "BJ",
+      "verified": true,
+      "emergency": ["112"],
+      "suicide_line": null,
+      "sources": [
+        "https://beninwebtv.bj/larcep-benin-publie-la-liste-officielle-des-numeros-courts-durgence-et-dassistance/"
+      ],
+      "verified_on": "2026-12-05",
+      "review_after": "2027-03-05",
+      "note": "112 SAMU-Benin d'apres la liste ARCEP relayee par la presse. A confirmer sur le site de l'ARCEP Benin. Pas de ligne suicide connue."
+    }
+  ]
+}

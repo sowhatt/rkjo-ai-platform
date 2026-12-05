@@ -198,7 +198,7 @@ def test_generic_suicide_mention_gets_a_support_line():
 
 
 def test_an_unverified_country_never_shows_a_number():
-    for country in ("BJ", "ZZ", None, ""):
+    for country in ("ZZ", "CI", None, ""):
         for sentence in ("Il ne respire plus", "Je veux mourir"):
             text = build_response(assess(sentence), country)
             assert text, (country, sentence)
@@ -227,9 +227,10 @@ def test_the_suicide_response_does_not_validate_the_wish():
 # --- registry ------------------------------------------------------------
 
 
-def test_france_is_verified_and_benin_is_not():
-    assert REGISTRY["FR"].verified is True
-    assert REGISTRY["BJ"].verified is False
+def test_shipped_countries_are_verified_with_sources():
+    for code in ("FR", "BJ"):
+        entry = REGISTRY[code]
+        assert entry.verified is True and entry.sources
 
 
 def test_an_unverified_entry_cannot_hold_numbers():
@@ -264,7 +265,7 @@ def test_suicide_wins_a_tie_at_s4_too():
 
 def test_an_unverified_country_gets_the_generic_instruction():
     for sentence in ("Il ne respire plus", "Je veux mourir", "J'ai une douleur thoracique"):
-        text = build_response(assess(sentence), "BJ")
+        text = build_response(assess(sentence), "ZZ")
         assert "secours de votre pays" in text
 
 

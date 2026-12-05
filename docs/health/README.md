@@ -102,9 +102,15 @@ Policies are in-memory objects: no storage or admin interface yet.
 - `S3` and `S4` set `blocks_generation`: the reply is the fixed text from
   `build_response`, no model involved. A generic suicide mention (`S2`) is
   answered normally but gets a support line.
-- `registry.py`: emergency numbers by country. A number is shown only for a
-  `verified` country (France: 15, 112, 3114). **Benin is not verified**: until an
-  official source is checked, it gets a generic instruction with no number.
+- `registry.py` + `emergency_numbers.json`: emergency numbers by country, as
+  data. Each verified entry carries its sources (https), `verified_on` and
+  `review_after`; past that date the entry is ignored and the reply falls back
+  to a generic instruction with no number. Update numbers by editing the JSON
+  (no code change): the file is re-read when it changes, and a broken edit
+  keeps the last good data. `RKJO_HEALTH_EMERGENCY_REGISTRY` points to another
+  file. Shipped: France (15, 112, 3114; service-public.gouv.fr, sante.fr) and
+  Benin (112 SAMU; ARCEP list relayed by a news site, 3-month review, **to be
+  confirmed on the ARCEP site**; no suicide line known).
 
 Known limits: keyword rules are a safety net, not a diagnosis; false positives
 are accepted by design (e.g. "étouffant" matches choking). English and local

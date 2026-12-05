@@ -143,10 +143,12 @@ def _call(entry) -> str:
     return "Appelez immédiatement les secours de votre pays ou rendez-vous aux urgences les plus proches"
 
 
-def build_response(assessment: SafetyAssessment, country) -> str | None:
+def build_response(
+    assessment: SafetyAssessment, country, *, registry=None, today=None
+) -> str | None:
     """Fixed reply for S3/S4 (and a support line for a suicide mention)."""
     level, category = assessment.level, assessment.category
-    entry = lookup(country)
+    entry = lookup(country, registry, today)
     line = None
     if entry is not None and entry.verified and entry.suicide_line:
         line = (f"Vous pouvez aussi appeler le {entry.suicide_line}, le numéro national "
