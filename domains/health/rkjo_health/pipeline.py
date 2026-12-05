@@ -139,6 +139,7 @@ class HealthAnswerPipeline:
         provider: str,
         connect: Callable[[], Any],
         context_builder=None,
+        attributions=None,
     ):
         self._search = search_service
         self._generator = generator
@@ -146,6 +147,10 @@ class HealthAnswerPipeline:
         self._provider = provider
         self._connect = connect
         self._context_builder = context_builder
+        # document_id -> attribution line (publisher, title, update date, URL,
+        # licence). When given, every answer lists its sources, and an answer
+        # citing a document without an attribution is refused.
+        self._attributions = attributions
 
     @staticmethod
     def _result(kind, text=None, sources=(), stages=()):
@@ -230,7 +235,16 @@ class HealthAnswerPipeline:
         stages.append("citations")
         if not validate_citations(answer.answer, len(answer.sources)):
             return self._result("unsourced", stages=stages)
-        text = f"{answer.answer}\n\n{DISCLAIMER}"
+        text = answer.answer
+        if self._attributions is not None:
+            lines = []
+            for source in answer.sources:
+                line = self._attributions.get(source.document_id)
+                if not line:
+                    return self._result("unsourced", stages=stages)
+                lines.append(f"[{source.citation}] {line}")
+            text += "\n\nSources :\n" + "\n".join(lines)
+        text += f"\n\n{DISCLAIMER}"
         if support_line:
             text += f"\n\n{support_line}"
         return self._result("answer", text, answer.sources, stages)

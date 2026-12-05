@@ -145,3 +145,31 @@ looks personal, and S1-07 must check this at ingestion); safety triggers are not
 yet persisted in the audit (S1-09); patient context is sent through the guard as
 `user_text` (blocked by default if it contains personal data); no HTTP endpoint
 yet (needs the user-to-patient mapping).
+
+## Corpus ingestion (S1-07)
+
+`rkjo_health.corpus.ingest.ingest(manifest, tenant_id=...)` turns local documents
+into tenant-scoped chunks, only if their licence allows it. It does not index
+(that is the kernel's job, and needs pgvector) and does not download anything.
+
+Manifest entry: `doc_id, title, publisher, source_url (https), license, language
+(fr/en/es), updated_on, retrieved_on, third_party_rights, sha256, path`.
+
+- Allowed (commercial product): `licence-ouverte-2.0`, `fr-public-info-reuse`
+  (HAS-style: source and update date cited, content unaltered), `us-public-domain`.
+- Refused: non-commercial licences (e.g. WHO `cc-by-nc-sa-3.0-igo`, reason
+  `license_non_commercial`) and any unknown licence. WHO content needs a written
+  permission before it can be ingested.
+- Also refused, with a reason code and without blocking other documents:
+  third-party rights, missing update date, hash mismatch (content altered), path
+  outside the folder, file too large, bad encoding, empty file, personal data,
+  instruction-like text (prompt injection).
+- Each accepted document gets an attribution line (publisher, title, update
+  date, URL, licence). Give `report.attributions` to the pipeline: answers then
+  list their sources, and a cited document without attribution is refused.
+
+Known limits: **any full date (e.g. "12 mars 2021") is read as a possible birth
+date and refuses the document**, which will reject many real guidelines; the
+decision to only flag dates near a birth cue is open (it also affects the egress
+guard). Licence status of a real document must be checked by a person before it
+is added to the manifest. The shipped manifest is empty.

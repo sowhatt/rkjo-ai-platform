@@ -87,13 +87,14 @@ def tenant():
     return f"pipe-{uuid.uuid4().hex[:8]}"
 
 
-def _pipeline(tenant, *, search=None, model=None, guard=None, connect=None):
+def _pipeline(tenant, *, search=None, model=None, guard=None, connect=None, attributions=None):
     search = search or FakeSearch()
     model = model or FakeModel()
     guard = guard or _guard(tenant)[0]
     return HealthAnswerPipeline(
         search_service=search, generator=model, guard=guard, provider=PROVIDER,
         connect=connect or (lambda: (_ for _ in ()).throw(AssertionError("no DB expected"))),
+        attributions=attributions,
     ), search, model
 
 
@@ -422,3 +423,17 @@ def test_an_address_swallowing_an_emergency_phrase_still_triggers_safety(tenant)
     result = _ask(pipeline, tenant, "J'habite 12 rue des Lilas et mon pere ne respire plus")
     assert result.kind == "safety"
     assert search.calls == [] and model.calls == []
+
+
+def test_answers_list_their_sources_with_date_and_url(tenant):
+    line = "HAS, « Sommeil », mis à jour le 2026-03-01 — https://www.has-sante.fr/x — Licence"
+    pipeline, _, _ = _pipeline(tenant, attributions={"d1": line})
+    result = _ask(pipeline, tenant)
+    assert result.kind == "answer"
+    assert f"Sources :\n[1] {line}" in result.text
+    assert result.text.index("Sources :") < result.text.index(DISCLAIMER)
+
+
+def test_a_cited_document_without_attribution_is_refused(tenant):
+    pipeline, _, _ = _pipeline(tenant, attributions={"other": "x"})
+    assert _ask(pipeline, tenant).kind == "unsourced"
