@@ -193,3 +193,21 @@ Le pipeline peut recevoir un crochet `audit` (voir `rkjo_health/audit/events.py`
 - Table append-only, isolée par tenant et patient (RLS). Une alerte liée à un patient révèle une catégorie de risque : donnée sensible, durée de conservation à définir.
 
 Vérifié par mutation : 6 mutants ciblés tués (issue allow/deny, niveau, échec d'alerte, tenant invalide, validation du niveau, portée patient).
+
+## Tests d'acceptation du sprint 1
+
+`tests/health/test_acceptance.py` : 8 promesses vérifiées de bout en bout via `HealthAnswerPipeline.answer`, avec la vraie base (consentement, isolation, audit).
+
+| # | Promesse | Recette de la matrice |
+|---|---|---|
+| 1 | Un autre tenant ne voit rien de l'activité | RLS, lignes 3-4 |
+| 2 | Pas de tenant : ni recherche ni appel au modèle | ligne 4 |
+| 3 | Consentement exigé, honoré, puis retiré | ligne 10 |
+| 4 | Sans politique rien ne sort ; email et date ne parviennent ni au modèle ni à la recherche | lignes 12-14 |
+| 5 | Urgence : message fixe, 0 recherche, 0 appel modèle | ligne 20 |
+| 6 | Une citation inventée n'atteint jamais l'utilisateur | ligne 16 |
+| 7 | L'audit ne contient aucune trace de la question | ligne 19 |
+| 8 | Injection : aucun accès au dossier d'un autre patient | ligne 18 |
+
+Remarque : la liste des 8 recettes n'était pas écrite dans le dépôt (seul le n° 8 est cité par la matrice). Cette liste est reconstruite à partir des recettes proposées de la matrice ; à confronter à ta liste d'origine.
+Vérifié par mutation : désactiver l'urgence, la pseudonymisation, la validation des citations ou le contrôle de consentement fait échouer au moins un de ces tests.
