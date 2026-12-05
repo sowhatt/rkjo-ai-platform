@@ -116,3 +116,32 @@ Known limits: keyword rules are a safety net, not a diagnosis; false positives
 are accepted by design (e.g. "étouffant" matches choking). English and local
 languages are not covered. Not yet wired to the answering pipeline (S1-08);
 the response texts need a clinical review before any real use.
+
+## End-to-end pipeline (S1-08)
+
+`rkjo_health.pipeline.HealthAnswerPipeline.answer(question, tenant_id=..., ...)`
+returns a `PipelineResult(kind, text, sources, stages)`; every refusal is a normal
+result with a fixed French text.
+
+1. input checks (`invalid_request`)
+2. safety on the original wording; S3/S4 stop here (`safety`), no search, no model
+3. the question is pseudonymized: personal data reaches neither search nor model
+4. consent (`context_access`), only if `patient_context` is supplied
+   (`consent_required` / `consent_unavailable`); patient context goes to the
+   model only, never to the search query
+5. retrieval in strict mode (`require_execution_context`): no tenant, no search
+6. generation only through `EgressGuard` (`egress_blocked` on any refusal)
+7. citations: at least one `[n]`, every `[n]` canonical and within the returned
+   sources, else `unsourced`; no source at all gives `no_sources`
+
+Successful answers carry a fixed disclaimer. Tested with fakes for search and
+model (no network), including prompt-injection cases (a model obeying an injected
+instruction cannot return unsourced text, widen the tenant, or forge the
+question/context separator).
+
+Known limits: a citation shows a source is referenced, not that it supports the
+claim; the corpus must be free of personal data (the guard blocks a chunk that
+looks personal, and S1-07 must check this at ingestion); safety triggers are not
+yet persisted in the audit (S1-09); patient context is sent through the guard as
+`user_text` (blocked by default if it contains personal data); no HTTP endpoint
+yet (needs the user-to-patient mapping).
