@@ -22,6 +22,7 @@ from typing import Any, Callable
 
 import psycopg
 
+from rkjo_health.audit.events import AuditEvent
 from rkjo_health.consent.engine import (
     CONTEXT_ACCESS,
     ConsentError,
@@ -154,6 +155,7 @@ class HealthAnswerPipeline:
         connect: Callable[[], Any],
         context_builder=None,
         attributions=None,
+        audit=None,
     ):
         self._search = search_service
         self._generator = generator
@@ -165,11 +167,24 @@ class HealthAnswerPipeline:
         # licence). When given, every answer lists its sources, and an answer
         # citing a document without an attribution is refused.
         self._attributions = attributions
+        # Optional hook receiving AuditEvent objects (codes only). A failure of
+        # the hook never withholds an answer, least of all an emergency message;
+        # it shows up as "audit_failed" in the result stages.
+        self._audit = audit
 
     @staticmethod
     def _result(kind, text=None, sources=(), stages=()):
         return PipelineResult(kind, text if text is not None else _TEXTS[kind],
                               tuple(sources), tuple(stages))
+
+    def _emit(self, event: AuditEvent) -> bool:
+        if self._audit is None:
+            return True
+        try:
+            self._audit(event)
+            return True
+        except Exception:
+            return False
 
     def answer(
         self,
@@ -181,6 +196,36 @@ class HealthAnswerPipeline:
         country=None,
         limit: int = 5,
     ) -> PipelineResult:
+        flags: list = []
+        result = self._steps(
+            question, tenant_id=tenant_id, patient_id=patient_id,
+            patient_context=patient_context, country=country, limit=limit, flags=flags,
+        )
+        if isinstance(tenant_id, str) and tenant_id.strip():
+            patient = patient_id if isinstance(patient_id, str) and patient_id.strip() else None
+            outcome = AuditEvent(
+                tenant_id, patient, "pipeline_outcome",
+                "allow" if result.kind == "answer" else "deny", result.kind,
+            )
+            if not self._emit(outcome):
+                flags.append("audit_failed")
+        if flags:
+            result = PipelineResult(result.kind, result.text, result.sources,
+                                    result.stages + ("audit_failed",))
+        return result
+
+    def _steps(
+        self,
+        question,
+        *,
+        tenant_id,
+        patient_id=None,
+        patient_context=None,
+        country=None,
+        limit: int = 5,
+        flags=None,
+    ):
+        flags = flags if flags is not None else []
         if (
             not isinstance(question, str)
             or not question.strip()
@@ -201,6 +246,12 @@ class HealthAnswerPipeline:
         stages = ["safety"]
         assessment = assess(question)
         if assessment.blocks_generation:
+            alert = AuditEvent(
+                tenant_id, patient_id, "safety_alert", "deny",
+                assessment.category, int(assessment.level),
+            )
+            if not self._emit(alert):
+                flags.append("audit_failed")
             return self._result("safety", build_response(assessment, country), (), stages)
         support_line = (
             build_response(assessment, country)

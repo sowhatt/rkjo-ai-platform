@@ -357,6 +357,8 @@ def test_audit_table_has_no_free_text_columns(world):
         "provider",
         "content_class",
         "reason_code",
+        # Added by migration 004: a number 0-4, never text.
+        "safety_level",
     }
 
 

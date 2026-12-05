@@ -181,3 +181,15 @@ Known limits: a date without a birth cue inside a case study is accepted in the
 corpus; the strict detector still misses abbreviated months ("27 oct. 2016");
 licence status of a real document must be checked by a person before it is added
 to the manifest. The shipped manifest is empty.
+
+## S1-09 — Audit transversal
+
+Le pipeline peut recevoir un crochet `audit` (voir `rkjo_health/audit/events.py`) qui reçoit des `AuditEvent` : **codes uniquement, jamais de texte**.
+
+- `safety_alert` : écrit pour tout niveau S3/S4, avant l'envoi du message d'urgence (outcome `deny`, `reason_code` = catégorie, `safety_level` = 3 ou 4).
+- `pipeline_outcome` : un seul par demande, `reason_code` = nature du résultat (`answer`, `safety`, `no_sources`, `unsourced`, `egress_blocked`, …). Aucun événement si le `tenant_id` est invalide.
+- Une panne de l'audit **ne retient jamais** un message d'urgence ni une réponse déjà validée : elle est signalée par `audit_failed` dans `stages`, à surveiller côté exploitation.
+- Base : migration 004 (types `safety_alert`, `pipeline_outcome`, colonne `safety_level` 0–4). Les migrations 003/004 sont rejouables même quand des lignes de ces types existent (contraintes nommées v3/v4 remplacées sous condition).
+- Table append-only, isolée par tenant et patient (RLS). Une alerte liée à un patient révèle une catégorie de risque : donnée sensible, durée de conservation à définir.
+
+Vérifié par mutation : 6 mutants ciblés tués (issue allow/deny, niveau, échec d'alerte, tenant invalide, validation du niveau, portée patient).
