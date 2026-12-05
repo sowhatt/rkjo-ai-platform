@@ -437,3 +437,55 @@ def test_answers_list_their_sources_with_date_and_url(tenant):
 def test_a_cited_document_without_attribution_is_refused(tenant):
     pipeline, _, _ = _pipeline(tenant, attributions={"other": "x"})
     assert _ask(pipeline, tenant).kind == "unsourced"
+
+
+def test_dates_inside_vetted_corpus_text_do_not_block_the_answer(tenant):
+    search = FakeSearch([_chunk("Mis en ligne le 06 juin 2024. Mesurer la PA regulierement.")])
+    pipeline, _, model = _pipeline(tenant, search=search)
+    result = _ask(pipeline, tenant)
+    assert result.kind == "answer"
+    assert "06 juin 2024" in model.calls[0]["context"]
+
+
+def test_a_birth_date_with_a_cue_inside_a_chunk_still_blocks(tenant):
+    search = FakeSearch([_chunk("Patiente nee le 12/03/1980, suivie pour hypertension.")])
+    pipeline, _, model = _pipeline(tenant, search=search)
+    assert _ask(pipeline, tenant).kind == "egress_blocked" and model.calls == []
+
+
+def test_dates_in_the_patient_context_stay_strict(admin_url, tenant, patient):
+    with psycopg.connect(admin_url) as conn:
+        grant_consent(conn, tenant_id=tenant, patient_id="p1",
+                      purpose=CONTEXT_ACCESS, policy_version=1)
+    pipeline, _, model = _pipeline(tenant, connect=lambda: psycopg.connect(admin_url))
+    result = _ask_with_context(pipeline, tenant, patient_context="Diagnostic pose le 12/03/2021")
+    assert result.kind == "egress_blocked" and model.calls == []
+
+
+def test_dates_in_the_question_are_pseudonymized_at_the_door(tenant):
+    pipeline, search, model = _pipeline(tenant)
+    _ask(pipeline, tenant, "Que dit la HAS le 12/03/2021 sur le sommeil ?")
+    assert "12/03/2021" not in search.calls[0]["query"]
+    assert "12/03/2021" not in model.calls[0]["question"]
+
+
+def test_the_pseudonymize_second_pass_keeps_corpus_dates_lenient(admin_url, tenant, patient):
+    with psycopg.connect(admin_url) as conn:
+        grant_consent(conn, tenant_id=tenant, patient_id="p1",
+                      purpose=CONTEXT_ACCESS, policy_version=1)
+    guard, _ = _guard(tenant, mode="pseudonymize")
+    search = FakeSearch([_chunk("Mis en ligne le 06 juin 2024. Mesurer la PA regulierement.")])
+    pipeline, _, model = _pipeline(
+        tenant, search=search, guard=guard, connect=lambda: psycopg.connect(admin_url))
+    result = _ask_with_context(pipeline, tenant, patient_context="Suivi par Dr Martin, diabete")
+    assert result.kind == "answer"
+    assert "Martin" not in model.calls[0]["question"]
+    assert "06 juin 2024" in model.calls[0]["context"]
+
+
+@pytest.mark.parametrize("text", ["no separator at all", "a" + SEPARATOR * 3 + "b"])
+def test_the_segment_sanitizer_refuses_unexpected_shapes(text):
+    from rkjo_health.pipeline import _segment_sanitize
+
+    with pytest.raises(ValueError):
+        _segment_sanitize(text)

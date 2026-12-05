@@ -275,3 +275,21 @@ def test_an_absolute_path_is_refused_even_inside_the_folder(tmp_path):
     entry = _doc(tmp_path)
     entry["path"] = str(tmp_path / "sommeil.txt")
     assert _reasons(_run(tmp_path, entry)) == {"sommeil": "invalid_path"}
+
+
+def test_dates_in_a_guideline_do_not_get_it_refused(tmp_path):
+    text = ("Mis en ligne le 06 juin 2024. Date de validation : 30 mai 2024.\n\n"
+            "Il est recommande de mesurer la pression arterielle regulierement.")
+    report = _run(tmp_path, _doc(tmp_path, text=text))
+    assert report.accepted == ("sommeil",)
+    assert "06 juin 2024" in report.chunks[0].content
+
+
+def test_a_birth_date_with_a_cue_still_refuses_the_document(tmp_path):
+    text = "Cas clinique : patiente nee le 12/03/1980, suivie pour hypertension."
+    assert _reasons(_run(tmp_path, _doc(tmp_path, text=text))) == {"sommeil": "pii_found"}
+
+
+def test_other_personal_data_still_refuses_a_document_with_dates(tmp_path):
+    text = "Mis en ligne le 06 juin 2024. Contact : 06 12 34 56 78."
+    assert _reasons(_run(tmp_path, _doc(tmp_path, text=text))) == {"sommeil": "pii_found"}

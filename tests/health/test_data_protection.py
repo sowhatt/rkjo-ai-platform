@@ -482,3 +482,69 @@ def test_db_sink_refuses_to_run_inside_an_open_transaction(admin_url, tenant):
         connection.execute("SELECT 1")  # opens a transaction
         with pytest.raises(RuntimeError):
             record_egress_event(connection, event)
+
+
+# --- lenient dates (vetted corpus text only) ------------------------------
+
+DATES_IN_GUIDELINES = [
+    "Mis en ligne le 06 juin 2024",
+    "Date de validation : 30 mai 2024",
+    "Decision du 30 mai 2024",
+    "Guide du 16/07/2025",
+    "Publie le 2016-10-27",
+]
+CUED_BIRTH_DATES = [
+    "Patiente nee le 12/03/1980",
+    "Il est ne le 3 mars 1975",
+    "Date de naissance : 12/03/1980",
+    "DDN 12.03.1980",
+    "born on 1980-03-12 en France",
+    "Naissance 1er janvier 2001",
+]
+
+
+@pytest.mark.parametrize("text", DATES_IN_GUIDELINES)
+def test_lenient_dates_pass_but_strict_still_flags_them(text):
+    assert pii.detect(text)
+    assert pii.detect(text, lenient_dates=True) == []
+
+
+@pytest.mark.parametrize("text", CUED_BIRTH_DATES)
+def test_a_birth_cue_keeps_the_date_flagged_even_when_lenient(text):
+    assert {f.kind for f in pii.detect(text, lenient_dates=True)} == {"birth_date"}
+
+
+def test_lenient_dates_do_not_hide_other_personal_data():
+    text = "Mis en ligne le 06 juin 2024, contact : jean@example.org ou 06 12 34 56 78"
+    kinds = {f.kind for f in pii.detect(text, lenient_dates=True)}
+    assert kinds == {"email", "phone"}
+
+
+def test_lenient_pseudonymize_keeps_plain_dates_and_masks_cued_ones():
+    clean, _ = pii.pseudonymize(
+        "Mis en ligne le 06 juin 2024. Patiente nee le 12/03/1980.", lenient_dates=True
+    )
+    assert "06 juin 2024" in clean and "12/03/1980" not in clean
+
+
+def test_a_negation_is_not_a_birth_cue():
+    assert pii.detect("Ne pas depasser le 12 mars 2021", lenient_dates=True) == []
+
+
+def test_a_per_call_sanitizer_replaces_the_default_one():
+    calls = []
+
+    def own(text):
+        calls.append(text)
+        return text, []
+
+    guard, _ = _guard(_public())
+    result, transport = _send(guard, text="Dr Martin martin@example.org", sanitize=own)
+    assert result.sent and calls and transport.calls == ["Dr Martin martin@example.org"]
+
+
+@pytest.mark.parametrize(
+    "text", ["Patiente née le 12/03/1980", "Il est né le 3 mars 1975", "NÉE EN 1980-03-12"]
+)
+def test_accented_and_uppercase_birth_cues_are_recognized(text):
+    assert pii.detect(text, lenient_dates=True)

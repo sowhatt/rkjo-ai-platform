@@ -168,8 +168,16 @@ Manifest entry: `doc_id, title, publisher, source_url (https), license, language
   date, URL, licence). Give `report.attributions` to the pipeline: answers then
   list their sources, and a cited document without attribution is refused.
 
-Known limits: **any full date (e.g. "12 mars 2021") is read as a possible birth
-date and refuses the document**, which will reject many real guidelines; the
-decision to only flag dates near a birth cue is open (it also affects the egress
-guard). Licence status of a real document must be checked by a person before it
-is added to the manifest. The shipped manifest is empty.
+Dates: full dates ("12 mars 2021") are common in guidelines (publication and
+validation dates). For vetted corpus text only, `pii.detect(..., lenient_dates=True)`
+ignores a full date unless a birth cue ("né le", "naissance", "DDN", "born") precedes
+it. User text (question, patient context) stays strict. The pipeline's guard
+applies the lenient rule to the corpus segment only (`EgressGuard.complete(...,
+sanitize=...)` is a per-call override). Measured on 29 real HAS excerpts: 6
+refused in strict mode, 1 in corpus mode (a name in a legal notice, not clinical
+content). Not measured on whole documents.
+
+Known limits: a date without a birth cue inside a case study is accepted in the
+corpus; the strict detector still misses abbreviated months ("27 oct. 2016");
+licence status of a real document must be checked by a person before it is added
+to the manifest. The shipped manifest is empty.

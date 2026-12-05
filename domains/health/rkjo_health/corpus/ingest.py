@@ -179,7 +179,7 @@ def _check_entry(entry, base: Path):
         return "invalid_encoding", None
     if not text.strip():
         return "empty_document", None
-    if pii.detect(text):
+    if pii.detect(text, lenient_dates=True):
         return "pii_found", None
     folded = _fold(text)
     if any(p.search(folded) for p in _INJECTION):

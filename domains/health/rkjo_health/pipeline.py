@@ -85,6 +85,19 @@ def validate_citations(answer: Any, source_count: Any) -> bool:
     )
 
 
+def _segment_sanitize(text: str):
+    """Strict on user-provided parts, date-lenient on the vetted corpus part."""
+    parts = text.split(SEPARATOR)
+    if len(parts) not in (2, 3):
+        raise ValueError("unexpected segments")
+    cleaned, findings = [], []
+    for index, part in enumerate(parts):
+        clean, found = pii.pseudonymize(part, lenient_dates=(index == 1))
+        cleaned.append(clean)
+        findings.extend(found)
+    return SEPARATOR.join(cleaned), findings
+
+
 class GuardedGenerator:
     """Wraps a generator so the egress guard sees everything that leaves."""
 
@@ -123,6 +136,7 @@ class GuardedGenerator:
             content_class="user_text",
             text=SEPARATOR.join(parts),
             transport=transport,
+            sanitize=_segment_sanitize,
         )
         if not result.sent:
             raise EgressBlocked(result.reason_code)

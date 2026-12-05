@@ -71,6 +71,9 @@ _PATTERNS: list[tuple[str, re.Pattern]] = [
     ),
     ("number_sequence", re.compile(rf"(?<!\d)\d(?:{_SEP}\d){{8,}}(?!\d)")),
 ]
+_BIRTH_CUE = re.compile(
+    r"\bnee? le\b|\bnee? en\b|naissance|\bddn\b|\bborn\b|\bdob\b"
+)
 _PRIORITY = {kind: i for i, (kind, _) in enumerate(_PATTERNS)}
 _TOKEN = {
     "email": "EMAIL", "iban": "IBAN", "nir": "NIR", "phone": "PHONE",
@@ -91,10 +94,22 @@ def normalize(text: str) -> str:
     return _INVISIBLE.sub("", unicodedata.normalize("NFKC", text))
 
 
-def _scan(normalized: str) -> list[Finding]:
+def _has_birth_cue(normalized: str, start: int) -> bool:
+    window = unicodedata.normalize("NFD", normalized[max(0, start - 30):start].lower())
+    window = "".join(c for c in window if not unicodedata.combining(c))
+    return _BIRTH_CUE.search(window) is not None
+
+
+def _scan(normalized: str, lenient_dates: bool = False) -> list[Finding]:
     found = []
     for kind, pattern in _PATTERNS:
         for match in pattern.finditer(normalized):
+            if (
+                lenient_dates
+                and kind == "birth_date"
+                and not _has_birth_cue(normalized, match.start())
+            ):
+                continue
             found.append(Finding(kind, match.start(), match.end()))
     found.sort(key=lambda f: (f.start, -(f.end - f.start), _PRIORITY[f.kind]))
     kept: list[Finding] = []
@@ -105,18 +120,20 @@ def _scan(normalized: str) -> list[Finding]:
     return kept
 
 
-def detect(text: str) -> list[Finding]:
+def detect(text: str, *, lenient_dates: bool = False) -> list[Finding]:
+    """Personal data findings. ``lenient_dates`` is for vetted public text only:
+    a full date is then ignored unless a birth cue ("né le", "naissance") precedes it."""
     if not isinstance(text, str):
         raise TypeError("text must be a string")
-    return _scan(normalize(text))
+    return _scan(normalize(text), lenient_dates)
 
 
-def pseudonymize(text: str) -> tuple[str, list[Finding]]:
+def pseudonymize(text: str, *, lenient_dates: bool = False) -> tuple[str, list[Finding]]:
     """Replace each finding by a stable token (same value, same token)."""
     if not isinstance(text, str):
         raise TypeError("text must be a string")
     normalized = normalize(text)
-    findings = _scan(normalized)
+    findings = _scan(normalized, lenient_dates)
     numbers: dict[tuple[str, str], int] = {}
     counters: dict[str, int] = {}
     out, cursor = [], 0

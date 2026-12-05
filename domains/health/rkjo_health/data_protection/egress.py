@@ -103,7 +103,11 @@ class EgressGuard:
         content_class: str,
         text: str,
         transport: Callable[[str], Any],
+        sanitize: Callable[[str], tuple[str, list]] | None = None,
     ) -> EgressResult:
+        """``sanitize`` replaces the guard's default detector for this call only
+        (used to treat vetted corpus text and user text differently)."""
+        sanitize = sanitize or self._sanitize
         if not isinstance(tenant_id, str) or not tenant_id.strip():
             return EgressResult(False, "invalid_request", message=FALLBACK_MESSAGE)
         patient = patient_id if isinstance(patient_id, str) and patient_id else None
@@ -129,12 +133,12 @@ class EgressGuard:
         if klass not in policy.allowed_content:
             return deny("content_class_not_allowed")
         try:
-            clean, findings = self._sanitize(text)
+            clean, findings = sanitize(text)
             reason = "allowed"
             if findings:
                 if policy.pii_mode != "pseudonymize":
                     return deny("pii_blocked")
-                _, remaining = self._sanitize(clean)
+                _, remaining = sanitize(clean)
                 if remaining:
                     return deny("pii_blocked")
                 reason = "allowed_pseudonymized"
