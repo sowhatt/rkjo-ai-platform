@@ -87,3 +87,26 @@ Known limits: regex detection is not a guarantee (unusual names without a cue,
 free-form addresses, health details themselves are not detected); it is a first
 barrier next to the default-deny policy. Not yet wired to the RAG/LLM path (S1-08).
 Policies are in-memory objects: no storage or admin interface yet.
+
+## Safety engine v0 (S1-05)
+
+`rkjo_health.medical_safety`:
+
+- `engine.assess(text)` returns a level `S0..S4`, a category (`suicide_risk`,
+  `medical_emergency`, `medical_urgency`, `medical_concern`, `symptom`) and rule
+  codes, never the text. Deterministic French rules, run before any model.
+  Case, accents, curly apostrophes, full-width and zero-width characters are
+  normalized first.
+- Doubt rule: the highest level wins; suicide wins ties; negation is not
+  interpreted ("pas de douleur thoracique" still matches).
+- `S3` and `S4` set `blocks_generation`: the reply is the fixed text from
+  `build_response`, no model involved. A generic suicide mention (`S2`) is
+  answered normally but gets a support line.
+- `registry.py`: emergency numbers by country. A number is shown only for a
+  `verified` country (France: 15, 112, 3114). **Benin is not verified**: until an
+  official source is checked, it gets a generic instruction with no number.
+
+Known limits: keyword rules are a safety net, not a diagnosis; false positives
+are accepted by design (e.g. "étouffant" matches choking). English and local
+languages are not covered. Not yet wired to the answering pipeline (S1-08);
+the response texts need a clinical review before any real use.
